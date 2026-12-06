@@ -15,7 +15,7 @@ The separate export server image (`jgraph/export-server`) has reached end of lif
 
 ## Description
 
-The Dockerfile builds from `tomcat:9.0-jdk11-temurin` (see <https://hub.docker.com/_/tomcat/>)
+The Dockerfile builds from `tomcat:9.0-jre11-temurin` (see <https://hub.docker.com/_/tomcat/>)
 
 **Note: Starting from version 16.5.3, alpine and debian images are no longer maintained. We changed to a single image that uses the tomcat image with the least security vulnerabilities.**
 
@@ -26,7 +26,8 @@ Forked from [fjudith/draw.io](https://github.com/fjudith/docker-draw.io)
 * Based on Tomcat so it can be used directly or behind a reverse-proxy
 * Self-Signed certificate autogen
 * Let's encrypt certificate autogen
-* Support SSL Keystore mount to `/user/local/tomcat/.keystore`
+* Support SSL Keystore mount to `/usr/local/tomcat/.keystore`
+* Docker `HEALTHCHECK` that requests the editor page, at its sub-path when `DRAWIO_SERVER_URL` has one
 
 ## Quick Start
 
@@ -121,7 +122,7 @@ All container behaviour is controlled by environment variables, processed by [`m
 
 ### Deployment URL
 
-* **DRAWIO_SERVER_URL**: Public deployment URL **with a trailing slash**, e.g. `https://drawio.example.com/`, or `https://www.example.com/drawio/` if deployed into a sub-path. When a sub-path is present the entrypoint also updates the Tomcat context path automatically. Default unset (the webapp is served at `/`).
+* **DRAWIO_SERVER_URL**: Public deployment URL **with a trailing slash**, e.g. `https://drawio.example.com/`, or `https://www.example.com/drawio/` if deployed into a sub-path. When a sub-path is present the entrypoint also updates the Tomcat context path automatically. Default unset: the webapp is served at `/`, and the links draw.io builds from this URL (*Export as > URL*, edit links and the viewer script in HTML exports) use the address the browser opened the editor at. Set it when that address is not the public one, e.g. behind a reverse proxy that changes the path.
 * **DRAWIO_BASE_URL**: (Optional, backwards-compat) Same URL **without** a trailing slash, used by the viewer/lightbox/embed code paths. Only needed if `DRAWIO_SERVER_URL` is not set; the entrypoint derives whichever one is missing. If both are set, both pass through unchanged.
 * **DRAWIO_VIEWER_URL**: Optional URL of a hosted viewer JS bundle, e.g. `https://drawio.example.com/js/viewer.min.js`.
 * **DRAWIO_LIGHTBOX_URL**: Optional lightbox URL, e.g. `https://drawio.example.com`.
@@ -132,6 +133,8 @@ All container behaviour is controlled by environment variables, processed by [`m
 
 * nginx: `proxy_cookie_path /drawio/ /tools/drawio/;`
 * Apache (mod_headers): `Header edit Set-Cookie "(?i)(;\s*path=)/drawio/" "$1/tools/drawio/"`
+
+**The `/draw/` path is no longer served:** earlier images also served the editor at `/draw/`, as a second copy of the deployment at `/`. If a reverse proxy or saved links use `/draw/`, point them at `/`, or set `DRAWIO_SERVER_URL` to a URL that ends in `/draw/`, e.g. `https://drawio.example.com/draw/`, which serves the editor at `/draw` instead of `/`.
 
 ### Editor configuration
 

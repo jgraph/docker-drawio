@@ -6,46 +6,53 @@ RUN apt-get update -y && \
     mkdir -p /usr/share/man/man1 && \
     apt-get install -y \
         ant \
-        git
+        git \
+        unzip
 
 RUN cd /tmp && \
     git clone --depth 1 https://github.com/jgraph/drawio.git && \
     cd /tmp/drawio/etc/build/ && \
     ant war
 
-FROM tomcat:9.0-jdk11-temurin
+# Extract the WAR here rather than in the final image, so that neither the WAR
+# nor a second copy of the extracted files (which a chown or chmod in a later
+# layer would make) ends up in its layers. g=u gives the root group the owner's
+# permissions (see the tomcat user below); COPY keeps these modes. The webapp
+# is extracted into a webapps folder so that COPY also takes the mode of the
+# draw folder itself, which it would otherwise create as 755.
+RUN mkdir -p /tmp/webapps && \
+    unzip -q /tmp/drawio/build/draw.war -d /tmp/webapps/draw && \
+    chmod -R g=u /tmp/webapps
 
-LABEL maintainer="draw.io Ltd" \
-      org.opencontainers.image.authors="draw.io Ltd" \
-      org.opencontainers.image.url="https://www.drawio.com" \
-      org.opencontainers.image.source="https://github.com/jgraph/docker-drawio"
+# The JRE is enough to run Tomcat, and keytool (used by docker-entrypoint.sh)
+# ships with it; the JDK only added size.
+FROM tomcat:9.0-jre11-temurin
 
-ENV RUN_USER            tomcat
-ENV RUN_GROUP           tomcat
+ENV RUN_USER=tomcat
+ENV RUN_GROUP=tomcat
 
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
         certbot \
         curl \
-        xmlstarlet \
-        unzip && \
+        xmlstarlet && \
     apt-get autoremove -y --purge && \
     apt-get clean && \
     rm -r /var/lib/apt/lists/*
 
-COPY --from=build /tmp/drawio/build/draw.war /tmp
-
-# Extract draw.io war & Update server.xml to set Draw.io webapp to root
-RUN mkdir -p $CATALINA_HOME/webapps/draw && \
-    unzip /tmp/draw.war -d $CATALINA_HOME/webapps/draw && \
-    rm -rf /tmp/draw.war /tmp/drawio && \
-    cd $CATALINA_HOME && \
+# Serve the draw.io webapp at the root context; docker-entrypoint.sh moves it
+# to a sub-path when DRAWIO_SERVER_URL has one. The root context path is ""
+# (Tomcat rewrites "/" with a warning at every start). The docBase "draw" is
+# inside the Host's appBase, where the Host would also deploy it a second time
+# at /draw, so deployIgnore stops that.
+RUN cd $CATALINA_HOME && \
     xmlstarlet ed \
         -P -S -L \
+        -i '/Server/Service/Engine/Host' -t 'attr' -n 'deployIgnore' -v 'draw' \
         -i '/Server/Service/Engine/Host/Valve' -t 'elem' -n 'Context' \
-        -i '/Server/Service/Engine/Host/Context' -t 'attr' -n 'path' -v '/' \
-        -i '/Server/Service/Engine/Host/Context[@path="/"]' -t 'attr' -n 'docBase' -v 'draw' \
-        -s '/Server/Service/Engine/Host/Context[@path="/"]' -t 'elem' -n 'WatchedResource' -v 'WEB-INF/web.xml' \
+        -i '/Server/Service/Engine/Host/Context' -t 'attr' -n 'path' -v '' \
+        -i '/Server/Service/Engine/Host/Context' -t 'attr' -n 'docBase' -v 'draw' \
+        -s '/Server/Service/Engine/Host/Context' -t 'elem' -n 'WatchedResource' -v 'WEB-INF/web.xml' \
         conf/server.xml
 
 # Copy docker-entrypoint
@@ -63,11 +70,40 @@ RUN groupadd -r -g 999 ${RUN_GROUP} && useradd -u 1001 -g ${RUN_GROUP} -d ${CATA
     chown -R ${RUN_USER}:0 ${CATALINA_HOME} && \
     chmod -R g=u ${CATALINA_HOME}
 
+# Same ownership as above; the modes were set in the build stage
+COPY --from=build --chown=${RUN_USER}:0 /tmp/webapps/ $CATALINA_HOME/webapps/
+
 USER ${RUN_USER}
 
 WORKDIR $CATALINA_HOME
 
 EXPOSE 8080 8443
 
+# Requests the editor page at the context path docker-entrypoint.sh set, which
+# is a sub-path when DRAWIO_SERVER_URL has one. --noproxy keeps the request
+# local when the host injects http_proxy into the container (e.g. the proxies
+# setting in ~/.docker/config.json): a proxy cannot reach this localhost.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl --noproxy '*' -fsS -o /dev/null "http://localhost:8080$(xmlstarlet sel -t -v '/Server/Service/Engine/Host/Context/@path' $CATALINA_HOME/conf/server.xml)/" || exit 1
+
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["catalina.sh", "run"]
+
+# Set last, so that a new CREATED on every build does not invalidate the cache
+# of the steps above. Without these, the image would show the labels of the
+# Ubuntu base image (title "ubuntu", its description, version and date).
+ARG VERSION=
+ARG CREATED=
+ARG REVISION=
+
+LABEL maintainer="draw.io Ltd" \
+      org.opencontainers.image.title="draw.io" \
+      org.opencontainers.image.description="draw.io, the whiteboarding and diagramming web app, on Tomcat. A test version for evaluating draw.io; a paid production version is available for production deployments." \
+      org.opencontainers.image.authors="draw.io Ltd" \
+      org.opencontainers.image.vendor="draw.io Ltd" \
+      org.opencontainers.image.url="https://www.drawio.com" \
+      org.opencontainers.image.source="https://github.com/jgraph/docker-drawio" \
+      org.opencontainers.image.documentation="https://github.com/jgraph/docker-drawio#readme" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.revision="${REVISION}"

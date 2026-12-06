@@ -78,12 +78,23 @@ elif [[ -n "$DRAWIO_BASE_URL" ]]; then
   DRAWIO_BASE_URL_VALUE="${DRAWIO_BASE_URL}"
 else
   DRAWIO_SERVER_URL_VALUE=""
-  DRAWIO_BASE_URL_VALUE="http://localhost:8080"
+  DRAWIO_BASE_URL_VALUE=""
 fi
 
 # Write it to PreConfig.js
 echo "window.DRAWIO_SERVER_URL = '$(js_string "${DRAWIO_SERVER_URL_VALUE}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
-echo "window.DRAWIO_BASE_URL = '$(js_string "${DRAWIO_BASE_URL_VALUE}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+if [[ -n "$DRAWIO_BASE_URL_VALUE" ]]; then
+  echo "window.DRAWIO_BASE_URL = '$(js_string "${DRAWIO_BASE_URL_VALUE}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+else
+  #Neither URL is set: use the address the browser opened the editor at, so the links draw.io
+  #builds from DRAWIO_BASE_URL (Export as > URL, edit links and the viewer script in HTML
+  #exports) work on any host and port. A fixed default such as http://localhost:8080 only
+  #works on the machine running the container, on that port. Init.js would otherwise fall
+  #back to app.diagrams.net. Only index.html and teams.html at the webapp root load
+  #PreConfig.js, so the directory of the page is the deployment URL. Behind a reverse proxy
+  #that changes the path, set DRAWIO_SERVER_URL instead.
+  echo "window.DRAWIO_BASE_URL = window.location.origin + window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/'));" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+fi
 
 # Dynamically update Tomcat context path if the deployment URL ends in a subpath
 URL_PATH=$(echo "${DRAWIO_SERVER_URL_VALUE}" | sed -E 's|^https?://[^/]+||; s|[?#].*$||; s|/$||')
@@ -276,7 +287,7 @@ if ! [ -f $CATALINA_HOME/.keystore ] && [ "$LETS_ENCRYPT_ENABLED" == "true" ]; t
     
     keytool -genkey -noprompt -alias tomcat -dname "CN=${PUBLIC_DNS}, OU=${ORGANISATION_UNIT}, O=${ORGANISATION}, L=${CITY}, S=${STATE}, C=${COUNTRY_CODE}" -keystore $CATALINA_HOME/.keystore -storepass "${KEYSTORE_PASS}" -KeySize 2048 -keypass "${KEY_PASS}" -keyalg RSA -storetype pkcs12
 
-    keytool -list -keystore $CATALINA_HOME/.keystore -v -storepass "${KEYSTORE_PASS}"
+    keytool -list -keystore $CATALINA_HOME/.keystore -storepass "${KEYSTORE_PASS}"
 
     keytool -certreq -alias tomcat -file request.csr -keystore $CATALINA_HOME/.keystore -storepass "${KEYSTORE_PASS}"
 
@@ -290,7 +301,7 @@ if ! [ -f $CATALINA_HOME/.keystore ] && [ "$LETS_ENCRYPT_ENABLED" == "false" ]; 
 
     keytool -genkey -noprompt -alias selfsigned -dname "CN=${PUBLIC_DNS}, OU=${ORGANISATION_UNIT}, O=${ORGANISATION}, L=${CITY}, S=${STATE}, C=${COUNTRY_CODE}" -keystore $CATALINA_HOME/.keystore -storepass "${KEYSTORE_PASS}" -KeySize 2048 -keypass "${KEY_PASS}" -keyalg RSA -validity 3600 -storetype pkcs12
     
-    keytool -list -keystore $CATALINA_HOME/.keystore -v -storepass "${KEYSTORE_PASS}"
+    keytool -list -keystore $CATALINA_HOME/.keystore -storepass "${KEYSTORE_PASS}"
 fi
 
 # Update SSL port configuration if it doesn't exist
