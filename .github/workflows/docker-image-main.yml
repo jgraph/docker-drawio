@@ -33,12 +33,27 @@ jobs:
         export VERSION=`cat VERSION`
         export GIT_BRANCH=`echo $GITHUB_REF | awk 'BEGIN { FS = "/" } ; { print $3 }'`
         export TAG=`if [ "$GIT_BRANCH" == "v${VERSION}" ] || [ "$GIT_BRANCH" == "master" ]; then echo "latest"; else echo $GIT_BRANCH ; fi`
-        docker buildx build --platform linux/amd64,linux/arm64 -f main/Dockerfile -t ${REPO}:${VERSION} -t ${REPO}:$TAG --push main/
+        # The build args fill the image's OCI labels (version, created, revision)
+        docker buildx build --platform linux/amd64,linux/arm64 -f main/Dockerfile \
+          --build-arg VERSION=${VERSION} \
+          --build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+          --build-arg REVISION=${GITHUB_SHA} \
+          -t ${REPO}:${VERSION} -t ${REPO}:$TAG --push main/
         #With platform build, the images are not stored locally, so we test the image after pushing it
         docker run --name "drawio" -d -p ${HTTP_PORT}:8080 -p ${HTTPS_PORT}:8443 ${REPO}:${VERSION}
         sleep 10
         docker logs drawio
         docker exec drawio /bin/bash -c "curl -i http://localhost:8080"
+        # The webapp is deployed once, at the root context, not also at /draw
+        test "$(docker exec drawio curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/draw/)" = "404"
+        # The HEALTHCHECK must report healthy (its first probe runs after 30s)
+        for i in $(seq 1 18); do
+          HEALTH=$(docker inspect -f '{{.State.Health.Status}}' drawio)
+          if [ "$HEALTH" = "healthy" ]; then break; fi
+          sleep 5
+        done
+        echo "Health: $HEALTH"
+        test "$HEALTH" = "healthy"
         # The image must also work under an arbitrary UID with GID 0
         # (OpenShift-style). On a permission failure the entrypoint warns and
         # skips configuration without any "permission denied" noise, so also
