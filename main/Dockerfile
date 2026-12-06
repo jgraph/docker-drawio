@@ -80,9 +80,11 @@ WORKDIR $CATALINA_HOME
 EXPOSE 8080 8443
 
 # Requests the editor page at the context path docker-entrypoint.sh set, which
-# is a sub-path when DRAWIO_SERVER_URL has one.
+# is a sub-path when DRAWIO_SERVER_URL has one. --noproxy keeps the request
+# local when the host injects http_proxy into the container (e.g. the proxies
+# setting in ~/.docker/config.json): a proxy cannot reach this localhost.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD curl -fsS -o /dev/null "http://localhost:8080$(xmlstarlet sel -t -v '/Server/Service/Engine/Host/Context/@path' $CATALINA_HOME/conf/server.xml)/" || exit 1
+    CMD curl --noproxy '*' -fsS -o /dev/null "http://localhost:8080$(xmlstarlet sel -t -v '/Server/Service/Engine/Host/Context/@path' $CATALINA_HOME/conf/server.xml)/" || exit 1
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["catalina.sh", "run"]

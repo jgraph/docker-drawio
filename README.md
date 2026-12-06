@@ -134,6 +134,8 @@ All container behaviour is controlled by environment variables, processed by [`m
 * nginx: `proxy_cookie_path /drawio/ /tools/drawio/;`
 * Apache (mod_headers): `Header edit Set-Cookie "(?i)(;\s*path=)/drawio/" "$1/tools/drawio/"`
 
+**The `/draw/` path is no longer served:** earlier images also served the editor at `/draw/`, as a second copy of the deployment at `/`. If a reverse proxy or saved links use `/draw/`, point them at `/`, or set `DRAWIO_SERVER_URL` to a URL that ends in `/draw/`, e.g. `https://drawio.example.com/draw/`, which serves the editor at `/draw` instead of `/`.
+
 ### Editor configuration
 
 * **DRAWIO_CONFIG**: JSON configuration object for the diagram editor — written verbatim into `window.DRAWIO_CONFIG`. See <https://www.drawio.com/doc/faq/configure-diagram-editor>. Must be valid JSON, not arbitrary JavaScript, and must be the JSON itself, not the path of a file (see `DRAWIO_CONFIG_FILE`). The entrypoint logs a warning at startup when the value does not parse as JSON. In a compose file use the map syntax, `DRAWIO_CONFIG: '{"defaultFonts":["Helvetica"]}'` — with the list syntax (`- DRAWIO_CONFIG='{...}'`) the quotes become part of the value and the editor ignores it (the entrypoint strips a matching pair of single quotes and logs a notice).
