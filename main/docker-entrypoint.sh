@@ -113,8 +113,19 @@ if [ -n "$DRAWIO_SERVER_URL_VALUE" ] && [ -n "$CONTEXT_PATH" ]; then
 else
   echo "Tomcat context remains at root '/'"
 fi
-#DRAWIO_VIEWER_URL is path to the viewer js, e.g. https://www.example.com/js/viewer.min.js
-echo "window.DRAWIO_VIEWER_URL = '$(js_string "${DRAWIO_VIEWER_URL}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+#DRAWIO_VIEWER_URL is the viewer script of embeds (File > Embed > HTML, the HTML export), e.g.
+#https://www.example.com/js/viewer-static.min.js. Unset, on a deployment over https it is the
+#viewer script of this deployment with #base, which makes the viewer load the files it does not
+#contain (math, fonts, the UI language, shapes) and open the lightbox and Edit here, instead of on
+#viewer.diagrams.net. Other sites may read those files (the CORS filter of the Dockerfile). Viewer
+#scripts without #base support ignore the marker. Over http the editor keeps its default
+#(viewer.diagrams.net): an http script in the embed code would be blocked on https pages and
+#could be replaced on its way to http pages and HTML exports.
+if [[ -n "${DRAWIO_VIEWER_URL}" ]]; then
+  echo "window.DRAWIO_VIEWER_URL = '$(js_string "${DRAWIO_VIEWER_URL}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+else
+  echo "window.DRAWIO_VIEWER_URL = (/^https:\/\//i.test(window.DRAWIO_BASE_URL)) ? window.DRAWIO_BASE_URL.replace(/\/+\$/, '') + '/js/viewer-static.min.js#base' : '';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+fi
 #DRAWIO_LIGHTBOX_URL Replace with your lightbox URL, eg. https://www.example.com
 echo "window.DRAWIO_LIGHTBOX_URL = '$(js_string "${DRAWIO_LIGHTBOX_URL}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
 #DRAWIO_APP_ICON_URL is the page the app icon opens instead of a draw.io page (no file open, files

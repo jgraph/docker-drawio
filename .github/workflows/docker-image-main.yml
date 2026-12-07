@@ -33,6 +33,12 @@ jobs:
         export VERSION=`cat VERSION`
         export GIT_BRANCH=`echo $GITHUB_REF | awk 'BEGIN { FS = "/" } ; { print $3 }'`
         export TAG=`if [ "$GIT_BRANCH" == "v${VERSION}" ] || [ "$GIT_BRANCH" == "master" ]; then echo "latest"; else echo $GIT_BRANCH ; fi`
+        # Build one platform locally and check it before anything is pushed: embeds on other
+        # sites get Access-Control-Allow-Origin on the static folders that the viewer reads with
+        # CORS and nowhere else, and the editor's embed code loads this deployment's viewer
+        # script with #base over https. The build below reuses its layers.
+        docker buildx build --platform linux/amd64 --load -f main/Dockerfile -t drawio-check main/
+        bash test/viewer-embed.sh drawio-check
         # The build args fill the image's OCI labels (version, created, revision)
         docker buildx build --platform linux/amd64,linux/arm64 -f main/Dockerfile \
           --build-arg VERSION=${VERSION} \
