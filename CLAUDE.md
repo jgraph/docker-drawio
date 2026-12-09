@@ -11,10 +11,12 @@ The separate export server image (`jgraph/export-server`, formerly `image-export
 - `main/` — The draw.io Docker image (Tomcat + draw.io WAR built from source)
   - `Dockerfile` — Multi-stage build: builds draw.io WAR with Ant, deploys to Tomcat 9
   - `docker-entrypoint.sh` — Runtime configuration via environment variables (PreConfig.js / PostConfig.js generation, SSL setup, Tomcat context path)
+  - `filters/` — Servlet filters compiled in the build stage into the webapp's `WEB-INF/lib/drawio-docker-filters.jar` (`AllowAnyOriginFilter`: CORS for the static folders that embeds on other sites read, mapped in the webapp's `WEB-INF/web.xml` by the Dockerfile)
 - `docker-compose.yml` — Runs the image with every `DRAWIO_*` variable passed through from the environment / a `.env` file (Google Drive, OneDrive and GitLab integrations)
 - `nextcloud/` — docker-compose for Nextcloud integration with nginx reverse proxy
 - `deploy/kubernetes/` — Kubernetes manifests
 - `.github/workflows/docker-image-main.yml` — Builds, tests and pushes the image on version tags and weekly
+- `test/` — Checks of a built image (`viewer-embed.sh`)
 
 ## Key conventions
 
@@ -35,6 +37,8 @@ docker run -it --rm -p 8080:8080 jgraph/drawio
 # Run with docker compose (configuration from a .env file)
 docker compose up
 ```
+
+`test/viewer-embed.sh <image>` runs an image and checks what embeds on other sites need (CORS headers, the defaults of `DRAWIO_VIEWER_URL` and `DRAWIO_LIGHTBOX_URL` and their log lines); CI runs it on a one-platform build before it pushes. Needs docker and node.
 
 ## Environment variable patterns
 

@@ -7,7 +7,8 @@ RUN apt-get update -y && \
     apt-get install -y \
         ant \
         git \
-        unzip
+        unzip \
+        xmlstarlet
 
 RUN cd /tmp && \
     git clone --depth 1 https://github.com/jgraph/drawio.git && \
@@ -23,6 +24,40 @@ RUN cd /tmp && \
 RUN mkdir -p /tmp/webapps && \
     unzip -q /tmp/drawio/build/draw.war -d /tmp/webapps/draw && \
     chmod -R g=u /tmp/webapps
+
+# A diagram embedded on another site (File > Embed > HTML, the HTML export)
+# loads the viewer script of this server with #base (DRAWIO_VIEWER_URL in
+# docker-entrypoint.sh), which loads the files it does not contain from here:
+# the UI language (resources/), fonts and themes (styles/), shapes (shapes/)
+# and stencils (stencils/). It reads them with CORS, so these folders, which
+# hold only the public files of the webapp, send Access-Control-Allow-Origin: *
+# (filters/, compiled against the Servlet API of the Tomcat that runs it, the
+# image of the last stage), as on draw.io's own servers. Nothing else does:
+# not the editor, the servlets (/proxy) or other webapps of this Tomcat, as
+# the filter is in the web.xml of the draw.io webapp. The elements get
+# placeholder names while they have no namespace, then the names of web.xml;
+# without -S, the rest of the file keeps its lines.
+COPY --from=tomcat:9.0-jre11-temurin /usr/local/tomcat/lib/servlet-api.jar /tmp/filters/
+COPY filters/ /tmp/filters/src/
+RUN cd /tmp/filters && \
+    javac --release 11 -cp servlet-api.jar -d classes $(find src -name '*.java') && \
+    jar cf /tmp/webapps/draw/WEB-INF/lib/drawio-docker-filters.jar -C classes . && \
+    xmlstarlet ed \
+        -P -L \
+        -N 'j=http://xmlns.jcp.org/xml/ns/javaee' \
+        -s '/j:web-app' -t 'elem' -n 'drawioFilter' \
+        -s '//drawioFilter' -t 'elem' -n 'filter-name' -v 'drawioAllowAnyOrigin' \
+        -s '//drawioFilter' -t 'elem' -n 'filter-class' -v 'com.drawio.docker.AllowAnyOriginFilter' \
+        -r '//drawioFilter' -v 'filter' \
+        -s '/j:web-app' -t 'elem' -n 'drawioMapping' \
+        -s '//drawioMapping' -t 'elem' -n 'filter-name' -v 'drawioAllowAnyOrigin' \
+        -s '//drawioMapping' -t 'elem' -n 'url-pattern' -v '/resources/*' \
+        -s '//drawioMapping' -t 'elem' -n 'url-pattern' -v '/styles/*' \
+        -s '//drawioMapping' -t 'elem' -n 'url-pattern' -v '/shapes/*' \
+        -s '//drawioMapping' -t 'elem' -n 'url-pattern' -v '/stencils/*' \
+        -r '//drawioMapping' -v 'filter-mapping' \
+        /tmp/webapps/draw/WEB-INF/web.xml && \
+    chmod g=u /tmp/webapps/draw/WEB-INF/lib/drawio-docker-filters.jar /tmp/webapps/draw/WEB-INF/web.xml
 
 # The JRE is enough to run Tomcat, and keytool (used by docker-entrypoint.sh)
 # ships with it; the JDK only added size.
@@ -53,6 +88,18 @@ RUN cd $CATALINA_HOME && \
         -i '/Server/Service/Engine/Host/Context' -t 'attr' -n 'path' -v '' \
         -i '/Server/Service/Engine/Host/Context' -t 'attr' -n 'docBase' -v 'draw' \
         -s '/Server/Service/Engine/Host/Context' -t 'elem' -n 'WatchedResource' -v 'WEB-INF/web.xml' \
+        conf/server.xml
+
+# Error pages name no Tomcat version. Those of the folders above can be read by
+# any site, which could look up known vulnerabilities of that version. The Host
+# uses a Valve of its errorReportValveClass that it has instead of adding one.
+RUN cd $CATALINA_HOME && \
+    xmlstarlet ed \
+        -P -S -L \
+        -s '/Server/Service/Engine/Host' -t 'elem' -n 'drawioErrorReport' \
+        -i '//drawioErrorReport' -t 'attr' -n 'className' -v 'org.apache.catalina.valves.ErrorReportValve' \
+        -i '//drawioErrorReport' -t 'attr' -n 'showServerInfo' -v 'false' \
+        -r '//drawioErrorReport' -v 'Valve' \
         conf/server.xml
 
 # Copy docker-entrypoint
