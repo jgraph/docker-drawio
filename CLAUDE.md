@@ -38,7 +38,7 @@ docker run -it --rm -p 8080:8080 jgraph/drawio
 docker compose up
 ```
 
-`test/viewer-embed.sh <image>` runs an image and checks what embeds on other sites need (CORS headers, the default `DRAWIO_VIEWER_URL`); CI runs it on a one-platform build before it pushes. Needs docker and node.
+`test/viewer-embed.sh <image>` runs an image and checks what embeds on other sites need (CORS headers, the defaults of `DRAWIO_VIEWER_URL` and `DRAWIO_LIGHTBOX_URL` and their log lines); CI runs it on a one-platform build before it pushes. Needs docker and node.
 
 ## Environment variable patterns
 

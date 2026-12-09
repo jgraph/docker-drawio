@@ -5,8 +5,9 @@
 #  language, the fonts and themes, the shapes and stencils) send Access-Control-Allow-Origin,
 #  and nothing else does (the editor page, PreConfig.js, the servlets);
 #- the editor's embed code loads the viewer script of this deployment with #base, so that it
-#  loads those files from here, when the deployment is on https; a DRAWIO_VIEWER_URL that is set
-#  is kept as written.
+#  loads those files from here, and its lightbox links open here, when DRAWIO_SERVER_URL or
+#  DRAWIO_BASE_URL is an https address, and the startup log says how to keep viewer.diagrams.net;
+#  a DRAWIO_VIEWER_URL or DRAWIO_LIGHTBOX_URL that is set is kept as written.
 #Usage: test/viewer-embed.sh <image>. Needs docker and node.
 set -u
 
@@ -124,14 +125,14 @@ for path in / /index.html /js/PreConfig.js /js/viewer-static.min.js /proxy /log 
   fi
 done
 
-#Runs the entrypoint with the given environment and prints the DRAWIO_VIEWER_URL that the editor
-#gets when it is opened at the given address (empty: the editor's default, viewer.diagrams.net)
-viewer_url() {
-  local page="$1"
-  shift
+#Runs the entrypoint with the given environment and prints the value of the given global that the
+#editor gets when it is opened at the given address (empty: the editor's default)
+preconfig_value() {
+  local name="$1" page="$2"
+  shift 2
   docker run --rm "$@" --entrypoint /bin/bash "$IMAGE" -c \
     '/docker-entrypoint.sh true >/dev/null 2>&1; cat "$CATALINA_HOME/webapps/draw/js/PreConfig.js"' |
-    PAGE="$page" node -e '
+    NAME="$name" PAGE="$page" node -e '
       const vm = require("vm");
       const page = new URL(process.env.PAGE);
       let code = "";
@@ -141,26 +142,36 @@ viewer_url() {
         ctx.location = {origin: page.origin, pathname: page.pathname, href: page.href,
           protocol: page.protocol};
         vm.runInNewContext(code, ctx);
-        process.stdout.write(String(ctx.DRAWIO_VIEWER_URL || ""));
+        process.stdout.write(String(ctx[process.env.NAME] || ""));
       });'
 }
 
-expect_viewer_url() {
-  local expected="$1" label="$2" page="$3"
-  shift 3
+expect_preconfig() {
+  local name="$1" expected="$2" label="$3" page="$4"
+  shift 4
   local actual
-  actual="$(viewer_url "$page" "$@")"
+  actual="$(preconfig_value "$name" "$page" "$@")"
   if [[ "$actual" == "$expected" ]]; then
-    pass "DRAWIO_VIEWER_URL $label: $actual"
+    pass "$name $label: $actual"
   else
-    fail "DRAWIO_VIEWER_URL $label: expected $expected, got $actual"
+    fail "$name $label: expected $expected, got $actual"
   fi
 }
 
-#Only over https: an http script in the embed code would be blocked on https pages and could be
-#replaced on the way to http pages and HTML exports, so http deployments keep the editor's default
-expect_viewer_url 'https://drawio.local/js/viewer-static.min.js#base' 'opened over https' \
-  https://drawio.local/index.html
+expect_viewer_url() {
+  expect_preconfig DRAWIO_VIEWER_URL "$@"
+}
+
+expect_lightbox_url() {
+  expect_preconfig DRAWIO_LIGHTBOX_URL "$@"
+}
+
+#Only at an https address that the operator set: an http script in the embed code would be
+#blocked on https pages and could be replaced on the way to http pages and HTML exports, and the
+#image's own https port (https://localhost:8443 of the quick start) has a self-signed certificate,
+#for which browsers load no script, at an address that others cannot open
+expect_viewer_url '' 'opened over https without a URL (the self-signed port)' \
+  https://localhost:8443/index.html
 expect_viewer_url '' 'opened over http (the default of the editor)' http://drawio.local:8080/index.html
 expect_viewer_url 'https://drawio.example.com/drawio/js/viewer-static.min.js#base' \
   'with DRAWIO_SERVER_URL' http://localhost:8080/index.html -e DRAWIO_SERVER_URL=https://drawio.example.com/drawio/
@@ -171,6 +182,44 @@ expect_viewer_url '' 'with an http DRAWIO_SERVER_URL' https://drawio.local/index
   -e DRAWIO_SERVER_URL=http://drawio.example.com/
 expect_viewer_url 'https://viewer.diagrams.net/js/viewer-static.min.js' \
   'when set' https://drawio.local/index.html -e DRAWIO_VIEWER_URL=https://viewer.diagrams.net/js/viewer-static.min.js
+
+#Lightbox links (Export as > URL, Publish > Link, Embed > Image and Embed > SVG with Lightbox) and,
+#for public Google Drive and OneDrive files, Embed > HTML's /embed2.js open on this deployment,
+#with the same rule: an http embed2.js would be blocked on https pages and an http lightbox could
+#be replaced on its way to the reader. No slash at the end, as the editor adds one.
+expect_lightbox_url '' 'opened over https without a URL (the self-signed port)' \
+  https://localhost:8443/index.html
+expect_lightbox_url '' 'opened over http (the default of the editor)' http://drawio.local:8080/index.html
+expect_lightbox_url 'https://drawio.example.com/drawio' 'with DRAWIO_SERVER_URL' \
+  http://localhost:8080/index.html -e DRAWIO_SERVER_URL=https://drawio.example.com/drawio/
+expect_lightbox_url 'https://drawio.example.com' 'with DRAWIO_BASE_URL and a trailing slash' \
+  http://localhost:8080/index.html -e DRAWIO_BASE_URL=https://drawio.example.com/
+expect_lightbox_url '' 'with an http DRAWIO_SERVER_URL' https://drawio.local/index.html \
+  -e DRAWIO_SERVER_URL=http://drawio.example.com/
+expect_lightbox_url 'https://viewer.diagrams.net' 'when set' https://drawio.local/index.html \
+  -e DRAWIO_LIGHTBOX_URL=https://viewer.diagrams.net
+
+#An operator who upgrades learns from the startup log that embeds and lightbox links now use this
+#server, and what to set for draw.io's hosted viewer when readers cannot reach it
+startup_log() {
+  docker run --rm "$@" --entrypoint /bin/bash "$IMAGE" -c '/docker-entrypoint.sh true 2>&1'
+}
+
+log="$(startup_log -e DRAWIO_SERVER_URL=https://drawio.example.com/)"
+for hint in 'DRAWIO_VIEWER_URL=https://viewer.diagrams.net/js/viewer-static.min.js' \
+  'DRAWIO_LIGHTBOX_URL=https://viewer.diagrams.net'; do
+  if grep -qF -- "$hint" <<< "$log"; then
+    pass "startup log with an https DRAWIO_SERVER_URL names $hint"
+  else
+    fail "startup log with an https DRAWIO_SERVER_URL does not name $hint"
+  fi
+done
+log="$(startup_log)"
+if grep -qF -- '=https://viewer.diagrams.net' <<< "$log"; then
+  fail "startup log without a URL names the hosted viewer, which it keeps"
+else
+  pass "startup log without a URL names no hosted viewer to set"
+fi
 
 if [[ $FAILED -ne 0 ]]; then
   echo "viewer-embed: FAILED"

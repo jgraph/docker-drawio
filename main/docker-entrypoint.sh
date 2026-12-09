@@ -113,21 +113,39 @@ if [ -n "$DRAWIO_SERVER_URL_VALUE" ] && [ -n "$CONTEXT_PATH" ]; then
 else
   echo "Tomcat context remains at root '/'"
 fi
+#Embeds and lightbox links use this deployment by default only at an https address that the
+#operator set in DRAWIO_SERVER_URL or DRAWIO_BASE_URL. Over http, a script in the embed code would
+#be blocked on https pages and could be replaced on its way to http pages and HTML exports. The
+#address the browser opened the editor at is no such address: on the image's own https port
+#(https://localhost:8443 of the quick start) its certificate is self-signed, so browsers load no
+#script from it, and others cannot open it. Without one, the editor keeps its defaults
+#(viewer.diagrams.net, and for HTML exports the viewer script at DRAWIO_BASE_URL).
+EMBED_BASE=""
+if [[ "${DRAWIO_BASE_URL_VALUE}" =~ ^[Hh][Tt][Tt][Pp][Ss]:// ]]; then
+  EMBED_BASE="$(printf '%s' "${DRAWIO_BASE_URL_VALUE}" | sed -E 's#/+$##')"
+fi
 #DRAWIO_VIEWER_URL is the viewer script of embeds (File > Embed > HTML, the HTML export), e.g.
-#https://www.example.com/js/viewer-static.min.js. Unset, on a deployment over https it is the
-#viewer script of this deployment with #base, which makes the viewer load the files it does not
-#contain (math, fonts, the UI language, shapes) and open the lightbox and Edit here, instead of on
+#https://www.example.com/js/viewer-static.min.js. Unset, it is the viewer script of this
+#deployment with #base (see above), which makes the viewer load the files it does not contain
+#(math, fonts, the UI language, shapes) and open the lightbox and Edit here, instead of on
 #viewer.diagrams.net. Other sites may read those files (the CORS filter of the Dockerfile). Viewer
-#scripts without #base support ignore the marker. Over http the editor keeps its default
-#(viewer.diagrams.net): an http script in the embed code would be blocked on https pages and
-#could be replaced on its way to http pages and HTML exports.
+#scripts without #base support ignore the marker.
 if [[ -n "${DRAWIO_VIEWER_URL}" ]]; then
   echo "window.DRAWIO_VIEWER_URL = '$(js_string "${DRAWIO_VIEWER_URL}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
-else
-  echo "window.DRAWIO_VIEWER_URL = (/^https:\/\//i.test(window.DRAWIO_BASE_URL)) ? window.DRAWIO_BASE_URL.replace(/\/+\$/, '') + '/js/viewer-static.min.js#base' : '';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+elif [[ -n "${EMBED_BASE}" ]]; then
+  echo "window.DRAWIO_VIEWER_URL = '$(js_string "${EMBED_BASE}/js/viewer-static.min.js#base")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+  echo "Embeds (File > Embed > HTML) load the viewer from ${EMBED_BASE}. If their readers cannot reach this server, set DRAWIO_VIEWER_URL=https://viewer.diagrams.net/js/viewer-static.min.js"
 fi
-#DRAWIO_LIGHTBOX_URL Replace with your lightbox URL, eg. https://www.example.com
-echo "window.DRAWIO_LIGHTBOX_URL = '$(js_string "${DRAWIO_LIGHTBOX_URL}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+#DRAWIO_LIGHTBOX_URL is where lightbox links open (Export as > URL, Publish > Link, Embed > Image
+#and Embed > SVG with Lightbox), e.g. https://www.example.com, and the host of /embed2.js in the
+#embed code of public Google Drive and OneDrive files. Unset, it is this deployment (see above),
+#which serves the lightbox (?lightbox=1) itself.
+if [[ -n "${DRAWIO_LIGHTBOX_URL}" ]]; then
+  echo "window.DRAWIO_LIGHTBOX_URL = '$(js_string "${DRAWIO_LIGHTBOX_URL}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+elif [[ -n "${EMBED_BASE}" ]]; then
+  echo "window.DRAWIO_LIGHTBOX_URL = '$(js_string "${EMBED_BASE}")';" >> $CATALINA_HOME/webapps/draw/js/PreConfig.js
+  echo "Lightbox links open at ${EMBED_BASE}. If their readers cannot reach this server, set DRAWIO_LIGHTBOX_URL=https://viewer.diagrams.net"
+fi
 #DRAWIO_APP_ICON_URL is the page the app icon opens instead of a draw.io page (no file open, files
 #on the device or in the browser), e.g. https://www.example.com/. Files in cloud storages keep theirs.
 if [[ -n "${DRAWIO_APP_ICON_URL}" ]]; then
