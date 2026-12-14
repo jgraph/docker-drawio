@@ -6,6 +6,10 @@
 # root. Each from its file where <NAME>_FILE names one, as entrypoint.sh
 # reads them.
 #
+# The scheme is matched in lower case only, as the router's rule does (so
+# HTTPS://host/ has the context path /host there and here). [?#] uses another
+# delimiter than #, so that no sed reads its # as the end of the expression.
+#
 # Always localhost: the URL is one argument, --globoff sends it as it is.
 # --noproxy keeps the request local where the host gives the container
 # http_proxy (the proxies of ~/.docker/config.json): no proxy reaches this
@@ -23,7 +27,7 @@ if [ -n "${DRAWIO_BASE_URL_FILE:-}" ] && [ -f "${DRAWIO_BASE_URL_FILE}" ] && [ -
 fi
 
 segment="$(printf '%s' "${server:-${base}}" | tr -d '\r\n' |
-    sed -e 's#^https\{0,1\}://[^/]*##' -e 's#[?#].*$##' -e 's#/*$##' -e 's#^.*/##')"
+    sed -e 's#^https\{0,1\}://[^/]*##' -e 's|[?#].*$||' -e 's#/*$##' -e 's#^.*/##')"
 
 if [ -n "${segment}" ]; then
     path="/${segment}/"

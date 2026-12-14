@@ -240,26 +240,36 @@ The server keeps the state of each sign-in in its memory for 5 minutes, as the T
 ### Removed variables
 
 * **LETS_ENCRYPT_ENABLED** asks Let's Encrypt for nothing: the Tomcat image ran certbot once at the first start and never renewed the certificate. With `true`, the log says to mount the files with `DRAWIO_TLS_CERT_FILE` and `DRAWIO_TLS_KEY_FILE` instead (see [HTTPS with a certificate of Let's Encrypt](#https-with-a-certificate-of-lets-encrypt)), and the certificate of its own runs meanwhile.
-* **KEY_PASS** is not used: the key of a PKCS12 keystore has the password of the keystore.
+* **KEY_PASS** is not used: the key of a PKCS12 keystore has the password of the keystore. The Tomcat image opened a mounted keystore with `KEY_PASS` where it was set: set that value as `KEYSTORE_PASS` (or `KEYSTORE_PASS_FILE`).
 * **EXPORT_URL** and **DRAWIO_SELF_CONTAINED** no longer have any effect. They pointed the editor at the separate `jgraph/export-server` image, which has reached end of life and is no longer built from this repository. The server writes `window.EXPORT_URL = null` into `PreConfig.js` instead, which tells the editor that no export service exists: *Export as > PDF* uses the browser's print dialog (so the *Include a copy of my diagram* option is not offered for PDF) and the server-rendered PNG/JPEG export is hidden. PNG, JPEG and SVG export rendered in the browser are unaffected.
 
 ## HTTPS with a certificate of Let's Encrypt
 
 Most deployments keep https in a reverse proxy in front of the image (nginx, Caddy, Traefik, a load balancer), which also renews the certificate. To serve it from the image itself, get the certificate with certbot on the host and give the container a copy of only its two files. Do not mount `/etc/letsencrypt` itself: it holds the key of your ACME account and of every other domain, and its keys are readable by root only.
 
-A deploy hook of certbot copies the files after each issue and renewal into a folder of their own, readable by the container's group (`999` by default), and restarts the container, which reads them when it starts. Save it as `/etc/letsencrypt/renewal-hooks/deploy/drawio.sh` and make it executable:
+A deploy hook of certbot copies the files after each issue and renewal into a folder of their own, readable by a group of their own on the host, and restarts the container, which reads them when it starts. Create that group once with `groupadd --system drawio-tls`: a fixed GID such as `999` may already belong to another group of the host (such as `systemd-journal` or `docker`), whose members could then read the key. Save the hook as `/usr/local/sbin/drawio-deploy-hook` and make it executable. Not in `/etc/letsencrypt/renewal-hooks/deploy/`: certbot runs that folder after the renewal of every certificate of the host, and would copy another domain's key.
 
 ```bash
 #!/bin/sh
-install -d -m 0750 -g 999 /opt/drawio/tls
-install -m 0640 -g 999 "$RENEWED_LINEAGE/fullchain.pem" /opt/drawio/tls/fullchain.pem
-install -m 0640 -g 999 "$RENEWED_LINEAGE/privkey.pem" /opt/drawio/tls/privkey.pem
-docker restart draw >/dev/null 2>&1 || true
+set -eu
+# Only the certificate of draw.io, never the key of another domain
+if [ "$RENEWED_LINEAGE" != /etc/letsencrypt/live/drawio.example.com ]; then
+  echo "drawio-deploy-hook: $RENEWED_LINEAGE is not the certificate of draw.io, nothing copied" >&2
+  exit 0
+fi
+install -d -m 0750 -g drawio-tls /opt/drawio/tls
+install -m 0640 -g drawio-tls "$RENEWED_LINEAGE/fullchain.pem" /opt/drawio/tls/fullchain.pem
+install -m 0640 -g drawio-tls "$RENEWED_LINEAGE/privkey.pem" /opt/drawio/tls/privkey.pem
+docker restart draw >/dev/null || echo "drawio-deploy-hook: the container draw was not restarted" >&2
 ```
 
+`--deploy-hook` runs the hook after the first issue as well, so the files are there before the container starts. certbot keeps it in this certificate's renewal configuration, so `certbot renew` runs it for this certificate only. `--group-add` gives the container the group, under whatever user it runs (see [Running as a non-root user](#running-as-a-non-root-user)). This needs Docker running as root without user namespace remapping: rootless Docker, Podman and `userns-remap` map the group to another one, and https stays off:
+
 ```bash
-certbot certonly --standalone -d drawio.example.com
+certbot certonly --standalone --cert-name drawio.example.com -d drawio.example.com \
+  --deploy-hook /usr/local/sbin/drawio-deploy-hook
 docker run -d --name draw -p 443:8443 \
+  --group-add "$(getent group drawio-tls | cut -d: -f3)" \
   -v /opt/drawio/tls:/tls:ro \
   -e DRAWIO_TLS_CERT_FILE=/tls/fullchain.pem \
   -e DRAWIO_TLS_KEY_FILE=/tls/privkey.pem \
@@ -267,7 +277,12 @@ docker run -d --name draw -p 443:8443 \
   jgraph/drawio
 ```
 
-A container that runs under another UID and GID (see [Running as a non-root user](#running-as-a-non-root-user)) needs the files readable by that group instead.
+A certificate that certbot already has stays as it is with `certonly` until it is due, without the hook. Add the hook to it (certbot 2.3 or later) and copy the files once:
+
+```bash
+certbot reconfigure --cert-name drawio.example.com --deploy-hook /usr/local/sbin/drawio-deploy-hook
+RENEWED_LINEAGE=/etc/letsencrypt/live/drawio.example.com /usr/local/sbin/drawio-deploy-hook
+```
 
 ## Upgrading from the Tomcat image
 
