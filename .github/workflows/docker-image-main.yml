@@ -8,71 +8,65 @@ on:
       - cron: "05 04 * * 1"
   workflow_dispatch:
 
+# The job reads the repository and pushes to Docker Hub with its own secrets;
+# it writes nothing to GitHub
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     env:
       REPO: jgraph/drawio
-      HTTP_PORT: 32733
-      HTTPS_PORT: 32734
     steps:
     - name: Set up QEMU
       uses: docker/setup-qemu-action@v4
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v4
     - uses: actions/checkout@v7
-    - name: Log in to Docker Hub
-      uses: docker/login-action@v4
-      with:
-        username: ${{ secrets.DOCKERHUB_USER }}
-        password: ${{ secrets.DOCKERHUB_TOKEN }}
-    - name: Build Docker image
+    - name: Build and test the image
       run: |
         # Get draw.io current latest version
         wget https://raw.githubusercontent.com/jgraph/drawio/master/VERSION
         export VERSION=`cat VERSION`
         export GIT_BRANCH=`echo $GITHUB_REF | awk 'BEGIN { FS = "/" } ; { print $3 }'`
         export TAG=`if [ "$GIT_BRANCH" == "v${VERSION}" ] || [ "$GIT_BRANCH" == "master" ]; then echo "latest"; else echo $GIT_BRANCH ; fi`
-        # Build one platform locally and check it before anything is pushed: embeds on other
-        # sites get Access-Control-Allow-Origin on the static folders that the viewer reads with
-        # CORS and nowhere else, and the editor's embed code loads this deployment's viewer
-        # script with #base over https. The build below reuses its layers.
-        docker buildx build --platform linux/amd64 --load -f main/Dockerfile -t drawio-check main/
+        echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+        echo "TAG=${TAG}" >> "$GITHUB_ENV"
+        # Build one platform locally from that release of draw.io (its tag) and check it
+        # before anything is pushed, and before Docker Hub's credentials are on this machine
+        # (the tests run the image's scripts): the image itself (test/image.sh: the user,
+        # https, Ctrl-C and docker stop, the HEALTHCHECK, another UID, a read-only root
+        # filesystem, a keystore of the Java image), and what embeds on other sites need
+        # (test/viewer-embed.sh: Access-Control-Allow-Origin on the static folders that the
+        # viewer reads with CORS and nowhere else, the viewer script of this deployment with
+        # #base over https). The build of the next step reuses its layers.
+        docker buildx build --platform linux/amd64 --load -f main/Dockerfile \
+          --build-arg DRAWIO_REF=v${VERSION} -t drawio-check main/
+        bash test/image.sh drawio-check
         bash test/viewer-embed.sh drawio-check
+    - name: Log in to Docker Hub
+      uses: docker/login-action@v4
+      with:
+        username: ${{ secrets.DOCKERHUB_USER }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+    - name: Push the image
+      run: |
         # The build args fill the image's OCI labels (version, created, revision)
         docker buildx build --platform linux/amd64,linux/arm64 -f main/Dockerfile \
+          --build-arg DRAWIO_REF=v${VERSION} \
           --build-arg VERSION=${VERSION} \
           --build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
           --build-arg REVISION=${GITHUB_SHA} \
           -t ${REPO}:${VERSION} -t ${REPO}:$TAG --push main/
-        #With platform build, the images are not stored locally, so we test the image after pushing it
-        docker run --name "drawio" -d -p ${HTTP_PORT}:8080 -p ${HTTPS_PORT}:8443 ${REPO}:${VERSION}
-        sleep 10
-        docker logs drawio
-        docker exec drawio /bin/bash -c "curl -i http://localhost:8080"
-        # The webapp is deployed once, at the root context, not also at /draw
-        test "$(docker exec drawio curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/draw/)" = "404"
-        # The HEALTHCHECK must report healthy (its first probe runs after 30s)
-        for i in $(seq 1 18); do
-          HEALTH=$(docker inspect -f '{{.State.Health.Status}}' drawio)
-          if [ "$HEALTH" = "healthy" ]; then break; fi
-          sleep 5
+        # The image as pushed: its amd64 platform fully, its arm64 platform (emulated here)
+        # serving http and https
+        bash test/image.sh ${REPO}:${VERSION}
+        docker run -d --name drawio-arm64 --platform linux/arm64 ${REPO}:${VERSION}
+        for i in $(seq 1 90); do
+          docker exec drawio-arm64 curl --noproxy '*' -fsS -o /dev/null http://localhost:8080/ 2>/dev/null && break
+          sleep 2
         done
-        echo "Health: $HEALTH"
-        test "$HEALTH" = "healthy"
-        # The image must also work under an arbitrary UID with GID 0
-        # (OpenShift-style). On a permission failure the entrypoint warns and
-        # skips configuration without any "permission denied" noise, so also
-        # assert positively that the runtime-written config marker is present.
-        # [jgraph/docker-drawio#186]
-        docker run --name "drawio-nonroot" -d --user 12345:0 ${REPO}:${VERSION}
-        sleep 10
-        docker logs drawio-nonroot
-        if docker logs drawio-nonroot 2>&1 | grep -iE "permission denied|skipping runtime configuration"; then
-          echo "Runtime configuration failed under --user 12345:0"
-          exit 1
-        fi
-        docker exec drawio-nonroot grep -q "window.DRAWIO_SERVER_URL" /usr/local/tomcat/webapps/draw/js/PreConfig.js
-        # No export server ships with the image; the editor must be told so
-        docker exec drawio-nonroot grep -q "window.EXPORT_URL = null" /usr/local/tomcat/webapps/draw/js/PreConfig.js
-        docker exec drawio-nonroot /bin/bash -c "curl -sf -o /dev/null http://localhost:8080"
+        docker exec drawio-arm64 curl --noproxy '*' -fsS -o /dev/null http://localhost:8080/
+        docker exec drawio-arm64 curl --noproxy '*' -fsSk -o /dev/null https://localhost:8443/
+        docker rm -f drawio-arm64

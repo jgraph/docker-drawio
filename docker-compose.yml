@@ -7,8 +7,11 @@
 #   DRAWIO_GITLAB_ID=...
 #
 # Variables you leave unset are passed through empty, which the image treats
-# as unset. See README.md for what each variable does. The SSL variables
-# (PUBLIC_DNS, LETS_ENCRYPT_ENABLED, ...) can be added the same way.
+# as unset. See README.md for what each variable does. The subject of the
+# image's own certificate (PUBLIC_DNS, ORGANISATION, ...) can be added the
+# same way. Secrets such as DRAWIO_GITLAB_SECRET are visible in docker
+# inspect as variables: <NAME>_FILE with compose secrets keeps them in files
+# (README.md, "Secrets from files").
 services:
   drawio:
     image: jgraph/drawio
@@ -44,3 +47,23 @@ services:
       DRAWIO_GITLAB_ID: ${DRAWIO_GITLAB_ID:-}
       DRAWIO_GITLAB_SECRET: ${DRAWIO_GITLAB_SECRET:-}
       DRAWIO_GITLAB_URL: ${DRAWIO_GITLAB_URL:-}
+      # GitHub
+      DRAWIO_GITHUB_ID: ${DRAWIO_GITHUB_ID:-}
+      DRAWIO_GITHUB_SECRET: ${DRAWIO_GITHUB_SECRET:-}
+      DRAWIO_GITHUB_URL: ${DRAWIO_GITHUB_URL:-}
+      DRAWIO_GITHUB_API_URL: ${DRAWIO_GITHUB_API_URL:-}
+      # Sign-ins on several replicas without sticky sessions: cookie
+      DRAWIO_AUTH_STATE_STORE: ${DRAWIO_AUTH_STATE_STORE:-}
+      # /proxy
+      ENABLE_DRAWIO_PROXY: ${ENABLE_DRAWIO_PROXY:-}
+      DRAWIO_PROXY_ALLOWED_PORTS: ${DRAWIO_PROXY_ALLOWED_PORTS:-}
+      ALLOW_INTERNAL_10_NET: ${ALLOW_INTERNAL_10_NET:-}
+      # https on 8443: PEM files mounted into the container, else a PKCS12
+      # keystore, else a certificate of its own
+      DRAWIO_TLS_CERT_FILE: ${DRAWIO_TLS_CERT_FILE:-}
+      DRAWIO_TLS_KEY_FILE: ${DRAWIO_TLS_KEY_FILE:-}
+      DRAWIO_TLS_KEYSTORE: ${DRAWIO_TLS_KEYSTORE:-}
+      KEYSTORE_PASS: ${KEYSTORE_PASS:-}
+      # Authorities that the server's https requests trust besides the
+      # system's (a PEM file mounted into the container)
+      DRAWIO_EXTRA_CA_CERTS: ${DRAWIO_EXTRA_CA_CERTS:-}

@@ -3,11 +3,12 @@
 #its files from this image and not from viewer.diagrams.net:
 #- the static folders that the viewer script reads with CORS from another site (the UI
 #  language, the fonts and themes, the shapes and stencils) send Access-Control-Allow-Origin,
-#  and nothing else does (the editor page, PreConfig.js, the servlets);
+#  and nothing else does (the editor page, PreConfig.js, /proxy and the other paths);
 #- the editor's embed code loads the viewer script of this deployment with #base, so that it
 #  loads those files from here, and its lightbox links open here, when DRAWIO_SERVER_URL or
-#  DRAWIO_BASE_URL is an https address, and the startup log says how to keep viewer.diagrams.net;
-#  a DRAWIO_VIEWER_URL or DRAWIO_LIGHTBOX_URL that is set is kept as written.
+#  DRAWIO_BASE_URL is an https address, and the log says which variables keep another viewer
+#  (the server writes it with the first request of PreConfig.js); a DRAWIO_VIEWER_URL or
+#  DRAWIO_LIGHTBOX_URL that is set is kept as written.
 #Usage: test/viewer-embed.sh <image>. Needs docker and node.
 set -u
 
@@ -19,7 +20,7 @@ fail() { echo "FAIL: $*"; FAILED=1; }
 pass() { echo "ok: $*"; }
 
 docker run --name "$NAME" -d "$IMAGE" >/dev/null || exit 1
-trap 'docker rm -f "$NAME" >/dev/null 2>&1' EXIT
+trap 'docker rm -f "$NAME" ${RUNNING:+"$RUNNING"} >/dev/null 2>&1' EXIT
 
 for i in $(seq 1 90); do
   if docker exec "$NAME" curl --noproxy '*' -fsS -o /dev/null http://localhost:8080/ 2>/dev/null; then
@@ -74,10 +75,18 @@ for path in /resources/dia.txt /resources/dia_fr.txt /styles/fonts/ArchitectsDau
   fi
 done
 
-#A cache that asks again whether its copy is current (If-None-Match) gets the header with the 304
-etag="$(docker exec "$NAME" curl --noproxy '*' -sS -o /dev/null -D - http://localhost:8080/resources/dia_fr.txt |
-  tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')"
-h="$(headers /resources/dia_fr.txt https://embed.example.com "If-None-Match: $etag")"
+#A cache that asks again whether its copy is current gets the header with the 304. It asks with
+#the validator that the server gave: the ETag (If-None-Match), else Last-Modified
+#(If-Modified-Since), which is all the server sends
+first="$(docker exec "$NAME" curl --noproxy '*' -sS -o /dev/null -D - http://localhost:8080/resources/dia_fr.txt |
+  tr -d '\r')"
+etag="$(sed -n 's/^[Ee][Tt][Aa][Gg]: //p' <<<"$first")"
+if [[ -n "$etag" ]]; then
+  validator="If-None-Match: $etag"
+else
+  validator="If-Modified-Since: $(sed -n 's/^[Ll][Aa][Ss][Tt]-[Mm][Oo][Dd][Ii][Ff][Ii][Ee][Dd]: //p' <<<"$first")"
+fi
+h="$(headers /resources/dia_fr.txt https://embed.example.com "$validator")"
 if ! grep -q '^http/1.1 304' <<<"$h"; then
   fail "revalidation of /resources/dia_fr.txt is not 304: $(head -1 <<<"$h")"
 elif ! grep -q '^access-control-allow-origin: \*$' <<<"$h"; then
@@ -96,25 +105,7 @@ else
   pass "the error page of /resources/missing.txt names no Tomcat version"
 fi
 
-#Only the draw.io webapp gets the header: another webapp in this Tomcat keeps its own folders
-docker exec "$NAME" /bin/bash -c 'mkdir -p "$CATALINA_HOME/webapps/other/resources" &&
-  echo other > "$CATALINA_HOME/webapps/other/resources/file.txt"'
-for i in $(seq 1 60); do
-  if docker exec "$NAME" curl --noproxy '*' -fsS -o /dev/null http://localhost:8080/other/resources/file.txt 2>/dev/null; then
-    break
-  fi
-  sleep 1
-done
-h="$(headers /other/resources/file.txt https://embed.example.com)"
-if ! grep -q '^http/1.1 200' <<<"$h"; then
-  fail "the other webapp was not deployed: $(head -1 <<<"$h")"
-elif grep -q '^access-control-allow-origin:' <<<"$h"; then
-  fail "/other/resources/file.txt of another webapp sends Access-Control-Allow-Origin"
-else
-  pass "/other/resources/file.txt of another webapp sends no Access-Control-Allow-Origin"
-fi
-
-#Everything else stays same-origin: the editor, its configuration and the servlets
+#Everything else stays same-origin: the editor, its configuration, /proxy and the old servlet paths
 for path in / /index.html /js/PreConfig.js /js/viewer-static.min.js /proxy /log /embed.js \
   /resources/../index.html /resources/%2e%2e/index.html /styles/../js/PreConfig.js; do
   h="$(headers "$path" https://embed.example.com)"
@@ -125,13 +116,35 @@ for path in / /index.html /js/PreConfig.js /js/viewer-static.min.js /proxy /log 
   fi
 done
 
-#Runs the entrypoint with the given environment and prints the value of the given global that the
-#editor gets when it is opened at the given address (empty: the editor's default)
+#Runs the image with the given environment until it answers at its context path (the last segment
+#of DRAWIO_SERVER_URL or DRAWIO_BASE_URL): the container is RUNNING, the path CONTEXT ('' for the
+#root)
+RUNNING=""
+CONTEXT=""
+start() {
+  RUNNING="drawio-viewer-embed-$$-$RANDOM"
+  docker run -d --name "$RUNNING" "$@" "$IMAGE" >/dev/null || return 1
+  CONTEXT="$(docker exec "$RUNNING" /bin/sh -c 'u="${DRAWIO_SERVER_URL:-${DRAWIO_BASE_URL:-}}"; s="$(printf "%s" "$u" |
+    sed -e "s#^[Hh][Tt][Tt][Pp][Ss]*://[^/]*##" -e "s#[?\#].*\$##" -e "s#/*\$##" -e "s#^.*/##")"; [ -n "$s" ] && printf "/%s" "$s"')"
+  for i in $(seq 1 60); do
+    if docker exec "$RUNNING" curl --noproxy '*' -fsS -o /dev/null "http://localhost:8080$CONTEXT/" 2>/dev/null; then
+      break
+    fi
+    sleep 0.5
+  done
+}
+
+stop() {
+  docker rm -f "$RUNNING" >/dev/null 2>&1
+}
+
+#Prints the value of the given global that the editor gets when it is opened at the given address
+#(empty: the editor's default), with the PreConfig.js that the image serves for the given environment
 preconfig_value() {
   local name="$1" page="$2"
   shift 2
-  docker run --rm "$@" --entrypoint /bin/bash "$IMAGE" -c \
-    '/docker-entrypoint.sh true >/dev/null 2>&1; cat "$CATALINA_HOME/webapps/draw/js/PreConfig.js"' |
+  start "$@"
+  docker exec "$RUNNING" curl --noproxy '*' -fsS "http://localhost:8080$CONTEXT/js/PreConfig.js" |
     NAME="$name" PAGE="$page" node -e '
       const vm = require("vm");
       const page = new URL(process.env.PAGE);
@@ -144,6 +157,7 @@ preconfig_value() {
         vm.runInNewContext(code, ctx);
         process.stdout.write(String(ctx[process.env.NAME] || ""));
       });'
+  stop
 }
 
 expect_preconfig() {
@@ -199,26 +213,29 @@ expect_lightbox_url '' 'with an http DRAWIO_SERVER_URL' https://drawio.local/ind
 expect_lightbox_url 'https://viewer.diagrams.net' 'when set' https://drawio.local/index.html \
   -e DRAWIO_LIGHTBOX_URL=https://viewer.diagrams.net
 
-#An operator who upgrades learns from the startup log that embeds and lightbox links now use this
-#server, and what to set for draw.io's hosted viewer when readers cannot reach it
-startup_log() {
-  docker run --rm "$@" --entrypoint /bin/bash "$IMAGE" -c '/docker-entrypoint.sh true 2>&1'
+#An operator who upgrades learns from the log that embeds and lightbox links now use this server,
+#and which variable to set for another viewer (draw.io's hosted one, the README says) when readers
+#cannot reach it. The server writes it with the first request of PreConfig.js.
+editor_log() {
+  start "$@"
+  docker exec "$RUNNING" curl --noproxy '*' -fsS -o /dev/null "http://localhost:8080$CONTEXT/js/PreConfig.js"
+  docker logs "$RUNNING" 2>&1
+  stop
 }
 
-log="$(startup_log -e DRAWIO_SERVER_URL=https://drawio.example.com/)"
-for hint in 'DRAWIO_VIEWER_URL=https://viewer.diagrams.net/js/viewer-static.min.js' \
-  'DRAWIO_LIGHTBOX_URL=https://viewer.diagrams.net'; do
+log="$(editor_log -e DRAWIO_SERVER_URL=https://drawio.example.com/)"
+for hint in 'set DRAWIO_VIEWER_URL' 'set DRAWIO_LIGHTBOX_URL'; do
   if grep -qF -- "$hint" <<< "$log"; then
-    pass "startup log with an https DRAWIO_SERVER_URL names $hint"
+    pass "the log with an https DRAWIO_SERVER_URL says to $hint"
   else
-    fail "startup log with an https DRAWIO_SERVER_URL does not name $hint"
+    fail "the log with an https DRAWIO_SERVER_URL does not say to $hint"
   fi
 done
-log="$(startup_log)"
-if grep -qF -- '=https://viewer.diagrams.net' <<< "$log"; then
-  fail "startup log without a URL names the hosted viewer, which it keeps"
+log="$(editor_log)"
+if grep -qF -- 'set DRAWIO_VIEWER_URL' <<< "$log"; then
+  fail "the log without a URL says to set DRAWIO_VIEWER_URL, which it does not use"
 else
-  pass "startup log without a URL names no hosted viewer to set"
+  pass "the log without a URL says nothing of DRAWIO_VIEWER_URL"
 fi
 
 if [[ $FAILED -ne 0 ]]; then
