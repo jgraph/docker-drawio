@@ -9,20 +9,21 @@ The separate export server image (`jgraph/export-server`, formerly `image-export
 ## Repository structure
 
 - `main/` — The draw.io Docker image: draw.io's own server (`src/main/server/selfhost` of draw.io) on workerd, no Java or Tomcat
-  - `Dockerfile` — Multi-stage build: a sparse clone of draw.io (the release's built webapp, the server, and the package files of its tests, which pin workerd), workerd from npm for the image's platform, then `debian:trixie-slim` with bash, openssl, ca-certificates, dumb-init (process 1: Ctrl-C becomes SIGTERM) and curl. The webapp stays at `/usr/local/tomcat/webapps/draw` (the path of draw.io's `config.capnp`), the server goes to `/opt/drawio/server`, user `tomcat` 1001:999 as before
+  - `Dockerfile` — Multi-stage build: a sparse clone of draw.io (the release's built webapp, and the server with its package files `src/main/server/selfhost/package.json` and `package-lock.json`, which pin workerd), workerd from npm for the image's platform, then `debian:trixie-slim` with bash, openssl, ca-certificates, dumb-init (process 1: Ctrl-C becomes SIGTERM) and curl. The webapp stays at `/usr/local/tomcat/webapps/draw` (the path of draw.io's `config.capnp`), the server goes to `/opt/drawio/server`, user `tomcat` 1001:999 as before
   - `healthcheck.sh` — The HEALTHCHECK: the editor page at the context path of `DRAWIO_SERVER_URL` / `DRAWIO_BASE_URL` (the rule of draw.io's `router.mjs`)
 - `docker-compose.yml` — Runs the image with every `DRAWIO_*` variable passed through from the environment / a `.env` file (Google Drive, OneDrive and GitLab integrations)
 - `nextcloud/` — docker-compose for Nextcloud integration with nginx reverse proxy
 - `deploy/kubernetes/` — Kubernetes manifests
 - `.github/workflows/docker-image-main.yml` — Builds, tests and pushes the image on version tags and weekly
-- `test/` — Checks of a built image (`image.sh`, `viewer-embed.sh`)
+- `test/` — Checks of a built image (`image.sh`, `viewer-embed.sh`), and the build from a tree of draw.io as its public repository has it (`build-from-tree.sh`)
 
 ## Key conventions
 
 - The main branch is `dev`.
 - Commit messages reference upstream issues as `[jgraph/drawio#NNN]` and docker-drawio issues as `[jgraph/docker-drawio#NNN]`.
 - Environment variables are the primary configuration mechanism. draw.io's server reads them (the `fromEnvironment` names of its `config.capnp`, prepared by its `entrypoint.sh`) and makes the editor's `PreConfig.js` / `PostConfig.js` on each request (`preconfig.mjs`); nothing is written into the webapp.
-- The upstream draw.io source is cloned at build time (not vendored) from `https://github.com/jgraph/drawio`, and nothing is built: the webapp is the release's own. The server's behaviour (variables, https, sign-ins) is changed in draw.io (`src/main/server/selfhost`, with its tests in `test/selfhost-server`), not here.
+- The upstream draw.io source is cloned at build time (not vendored) from `https://github.com/jgraph/drawio`, and nothing is built: the webapp is the release's own. The server's behaviour (variables, https, sign-ins) is changed in draw.io (`src/main/server/selfhost`, with its tests in `test/selfhost-server`), not here, and so is the version of workerd (`src/main/server/selfhost/package.json` and its lockfile; draw.io's tests of the server follow it).
+- The Dockerfile reads only what draw.io's public repository has: draw.io's deploy drops its `test/`, `etc/` and other private paths (`etc/build/github_excludes` there), and the build fails on a path that is missing (`not found`). A new path that the Dockerfile reads goes into `IMAGE_SOURCES` of draw.io's `test/public-mirror/run.js` too, which checks that the deploy publishes it.
 
 ## Building and testing
 
@@ -30,9 +31,17 @@ The separate export server image (`jgraph/export-server`, formerly `image-export
 # Build the image
 docker build -t jgraph/drawio main/
 
-# Build it from a commit of draw.io instead of GitHub (a server change that is not released yet),
-# for testing only: never push such an image. A clean worktree of the commit, not a working
-# checkout, whose untracked files (local settings, builds) would go into the image
+# Build it from draw.io's sources as its deploy would publish them (a server change that is not
+# released yet), through the Dockerfile's own clone, as CI builds a release; for testing only:
+# never push such an image. draw.io's test/public-mirror/run.js --stage writes the public tree
+# of its checkout (--image <this checkout> there runs both steps and test/image.sh)
+TREE="$(mktemp -d)"
+node /path/to/drawio/test/public-mirror/run.js --stage "$TREE"
+test/build-from-tree.sh "$TREE" drawio-local
+
+# Or take a checkout of draw.io as it is, without its clone. A private checkout has paths that the
+# public repository lacks (test/, etc/), so this can build where CI fails: prefer the above. A clean
+# worktree of the commit, not a working checkout, whose untracked files would go into the image
 git -C /path/to/drawio worktree add --detach /tmp/drawio-build <commit>
 docker buildx build --load --build-context drawio=/tmp/drawio-build -t drawio-local main/
 
@@ -44,6 +53,8 @@ docker compose up
 ```
 
 `test/image.sh <image>` runs an image and checks what draw.io's own tests of the server cannot: the user, https on 8443 (its own certificate, a keystore at `/usr/local/tomcat/.keystore`), Ctrl-C and `docker stop` (exit 0), the HEALTHCHECK at the root and under a context path, another UID, a read-only root filesystem, no Java. Needs docker.
+
+`test/build-from-tree.sh <draw.io tree> [<tag>]` builds `main/Dockerfile` from a tree of draw.io as its public repository has it: the tree becomes a commit of a scratch repository, tagged `v<its VERSION>`, that `git daemon` serves to the Dockerfile's clone, so the sparse checkout and every COPY read only what the tree has, as on a release (no `--build-context`). Needs docker, git and node.
 
 `test/viewer-embed.sh <image>` runs an image and checks what embeds on other sites need (CORS headers, the defaults of `DRAWIO_VIEWER_URL` and `DRAWIO_LIGHTBOX_URL` and their log lines); CI runs both on a one-platform build before it pushes. Needs docker and node.
 
