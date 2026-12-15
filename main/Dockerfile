@@ -6,13 +6,16 @@
 # worker sources as draw.io's own servers. No Java.
 
 # The draw.io sources as published on GitHub: the webapp (built by draw.io's
-# release, so nothing is built here), the server, and the package files of
-# its tests, which pin the version of workerd. Only those folders are
-# checked out, once for all platforms. DRAWIO_REF is the release (such as
-# v32.8.9, as CI sets it), else the default branch. docker build
-# --build-context drawio=<a checkout of draw.io> takes that checkout instead
-# (it needs the same paths): for testing only, never for an image that is
-# pushed.
+# release, so nothing is built here) and the server, whose package files
+# (src/main/server/selfhost/package.json and package-lock.json) pin the
+# version of workerd. Only those folders are checked out, once for all
+# platforms; a path that the public repository lacks fails the build (its
+# test/ is not published). DRAWIO_REF is the release (such as v32.8.9, as CI
+# sets it), else the default branch. test/build-from-tree.sh builds from a
+# tree of draw.io through this clone. docker build --build-context
+# drawio=<a checkout of draw.io> takes that checkout instead (it needs the
+# same paths, and a private checkout has paths that the public repository
+# lacks): for testing only, never for an image that is pushed.
 FROM --platform=$BUILDPLATFORM debian:trixie-slim AS clone
 
 RUN apt-get update -y && \
@@ -26,22 +29,21 @@ ARG DRAWIO_REF=
 
 RUN git clone --depth 1 --filter=blob:none --sparse ${DRAWIO_REF:+--branch "$DRAWIO_REF"} "${DRAWIO_REPOSITORY}" /drawio && \
     cd /drawio && \
-    git sparse-checkout set --no-cone /src/main/webapp/ /src/main/server/selfhost/ /src/main/server/workers/ \
-        /test/selfhost-server/package.json /test/selfhost-server/package-lock.json
+    git sparse-checkout set --no-cone /src/main/webapp/ /src/main/server/selfhost/ /src/main/server/workers/
 
 FROM scratch AS drawio
 
 COPY --from=clone /drawio/src/main/webapp/ /src/main/webapp/
 COPY --from=clone /drawio/src/main/server/selfhost/ /src/main/server/selfhost/
 COPY --from=clone /drawio/src/main/server/workers/ /src/main/server/workers/
-COPY --from=clone /drawio/test/selfhost-server/package.json /drawio/test/selfhost-server/package-lock.json /test/selfhost-server/
 
-# workerd for the platform of the image, the version that draw.io's tests of
-# the server pin (updated there); npm ci checks it against the hashes of
-# their lockfile
+# workerd for the platform of the image, the version that the server's
+# package files pin (updated in draw.io, whose tests of the server run the
+# same); npm ci checks it against the hashes of their lockfile. draw.io
+# versions from before the pin moved there fail here ("not found").
 FROM node:24-trixie-slim AS workerd
 
-COPY --from=drawio /test/selfhost-server/package.json /test/selfhost-server/package-lock.json /workerd/
+COPY --from=drawio /src/main/server/selfhost/package.json /src/main/server/selfhost/package-lock.json /workerd/
 
 RUN cd /workerd && \
     npm ci --ignore-scripts --no-audit --no-fund && \
