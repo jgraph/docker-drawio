@@ -15,7 +15,7 @@ The separate export server image (`jgraph/export-server`) has reached end of lif
 
 ## Description
 
-The image runs draw.io's own server, [`src/main/server/selfhost`](https://github.com/jgraph/drawio/tree/dev/src/main/server/selfhost) of draw.io, on [workerd](https://github.com/cloudflare/workerd), the open-source runtime of Cloudflare Workers. It serves the webapp and the endpoints that a self-hosted draw.io uses (the sign-ins, `/proxy`, `/embed2.js` and the editor's configuration) from the same sources as draw.io's own servers. It is built from `debian:trixie-slim` and has no Java and no Tomcat: earlier images ran draw.io's Java servlets on Tomcat, which are no longer maintained. See [Upgrading from the Tomcat image](#upgrading-from-the-tomcat-image).
+The image runs draw.io's own server, [`src/main/server/selfhost`](https://github.com/jgraph/drawio/tree/dev/src/main/server/selfhost) of draw.io, on [workerd](https://github.com/cloudflare/workerd), the open-source runtime of Cloudflare Workers. It serves the webapp and the endpoints that a self-hosted draw.io uses (the sign-ins, `/proxy`, `/embed2.js` and the editor's configuration) from the same sources as draw.io's own servers. It is built from `debian:trixie-slim` and has no Java and no Tomcat: earlier images ran draw.io's Java servlets on Tomcat, which are no longer maintained. See [Upgrading from the Tomcat image](#upgrading-from-the-tomcat-image). Until the switch is announced, `latest` is still the Tomcat image: see *Which tag* there.
 
 Forked from [fjudith/draw.io](https://github.com/fjudith/docker-draw.io)
 
@@ -288,6 +288,8 @@ RENEWED_LINEAGE=/etc/letsencrypt/live/drawio.example.com /usr/local/sbin/drawio-
 ```
 
 ## Upgrading from the Tomcat image
+
+**Which tag:** the version tags after 32.8.8 (`jgraph/drawio:<version>`) are this image. `latest` stays on the last Tomcat image, `jgraph/drawio:32.8.8`, until the switch is announced here, and then follows each release again. To try this image now, use the tag of a version. To stay on Tomcat after the switch, use `jgraph/drawio:32.8.8`, which gets no more updates, security fixes included.
 
 Earlier images ran draw.io's Java servlets on Tomcat; this image runs the same endpoints on workerd. The variables are the same, with these differences:
 

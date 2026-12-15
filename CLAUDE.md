@@ -15,7 +15,8 @@ The separate export server image (`jgraph/export-server`, formerly `image-export
 - `nextcloud/` — docker-compose for Nextcloud integration with nginx reverse proxy
 - `deploy/kubernetes/` — Kubernetes manifests
 - `.github/workflows/docker-image-main.yml` — Builds, tests and pushes the image on version tags and weekly
-- `test/` — Checks of a built image (`image.sh`, `viewer-embed.sh`), and the build from a tree of draw.io as its public repository has it (`build-from-tree.sh`)
+- `.github/image-tags.sh` — The tags that the workflow pushes: the version, and `latest` only where the repository variable `PUSH_LATEST` is `true` (see [Moving latest](#moving-latest))
+- `test/` — Checks of a built image (`image.sh`, `viewer-embed.sh`), the build from a tree of draw.io as its public repository has it (`build-from-tree.sh`), and the tags that the workflow pushes (`image-tags.sh`)
 
 ## Key conventions
 
@@ -57,6 +58,16 @@ docker compose up
 `test/build-from-tree.sh <draw.io tree> [<tag>]` builds `main/Dockerfile` from a tree of draw.io as its public repository has it: the tree becomes a commit of a scratch repository, tagged `v<its VERSION>`, that `git daemon` serves to the Dockerfile's clone, so the sparse checkout and every COPY read only what the tree has, as on a release (no `--build-context`). Needs docker, git and node.
 
 `test/viewer-embed.sh <image>` runs an image and checks what embeds on other sites need (CORS headers, the defaults of `DRAWIO_VIEWER_URL` and `DRAWIO_LIGHTBOX_URL` and their log lines); CI runs both on a one-platform build before it pushes. Needs docker and node.
+
+`test/image-tags.sh` checks `.github/image-tags.sh` (which tags each kind of run pushes, `latest` only with `PUSH_LATEST=true`, and which runs it stops) and that the workflow pushes no tag of its own; CI runs it before each build. Needs bash only.
+
+## Moving latest
+
+`latest` stays on the last Tomcat image, draw.io 32.8.8 (`sha256:2501a8a47aa0e4900dffb47803baccc2695d10d62d6ebc1180a6f8c18c0d3eb8`), until the switch to workerd is announced: until then a release's build pushes only its version tag, and its log has a notice that `latest` was not moved. No build pushes 32.8.8 or an older version (the README tells users to pin 32.8.8), and a ref named `latest` or like a version, other than the release's own tag, stops the run. `vars.PUSH_LATEST` would also read an organization variable of that name where the repository has none: jgraph has none, keep it so. The switch, in one go:
+
+1. Set the repository variable `PUSH_LATEST` to `true` (Settings > Secrets and variables > Actions > Variables, or `gh variable set PUSH_LATEST --body true --repo jgraph/docker-drawio`). Any other value holds `latest`.
+2. Move `latest` at once: run the workflow by hand on the tag of the newest release (`gh workflow run docker-image-main.yml --ref v<VERSION> --repo jgraph/docker-drawio`), or let the next release's build move it.
+3. Remove the README's note on which tag is which ("Which tag", under "Upgrading from the Tomcat image").
 
 ## Environment variable patterns
 
