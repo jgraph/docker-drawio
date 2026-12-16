@@ -67,7 +67,7 @@ docker compose up
 
 1. Set the repository variable `PUSH_LATEST` to `true` (Settings > Secrets and variables > Actions > Variables, or `gh variable set PUSH_LATEST --body true --repo jgraph/docker-drawio`). Any other value holds `latest`.
 2. Move `latest` at once: run the workflow by hand on the tag of the newest release (`gh workflow run docker-image-main.yml --ref v<VERSION> --repo jgraph/docker-drawio`), or let the next release's build move it.
-3. Remove the README's note on which tag is which ("Which tag", under "Upgrading from the Tomcat image").
+3. Remove the notes on the hold: each says "until the switch is announced" (`grep -n -i 'until the switch is announced' README.md docker-compose.yml`). The "Which tag" note under "Upgrading from the Tomcat image" then says that `latest` is this image, and that 32.8.8 is the tag to pin to stay on Tomcat.
 
 ## Environment variable patterns
 

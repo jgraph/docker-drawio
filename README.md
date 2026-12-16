@@ -31,6 +31,8 @@ Forked from [fjudith/draw.io](https://github.com/fjudith/docker-draw.io)
 
 ## Quick Start
 
+> **Until the switch is announced,** `jgraph/drawio` without a tag is still the Tomcat image (`latest`, see [Which tag](#upgrading-from-the-tomcat-image)). That image ignores the settings that are new in this one, such as the PEM files of https, `DRAWIO_CONFIG_FILE` and `<NAME>_FILE`, and may not start with a read-only root filesystem. To run this image, write the tag of a version after 32.8.8 in the examples of this README: `jgraph/drawio:<version>`.
+
 Run the container.
 
 ```bash
@@ -76,6 +78,8 @@ The server writes nothing into the webapp: the editor's configuration is made fo
 docker run -it --rm -p 8080:8080 --user 1234:1234 --read-only --tmpfs /tmp jgraph/drawio
 ```
 
+Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
+
 Kubernetes:
 
 ```yaml
@@ -112,6 +116,8 @@ secrets:
   gitlab_secret:
     file: ./gitlab_secret.txt
 ```
+
+Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
 
 ### Certificate and https
 
@@ -164,6 +170,8 @@ Files that cannot be used (unreadable, a key that does not belong to the certifi
   ```bash
   docker run -p 8080:8080 -v ./drawio-config.json:/config/drawio-config.json:ro -e DRAWIO_CONFIG_FILE=/config/drawio-config.json jgraph/drawio
   ```
+
+  Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
 
 * **DRAWIO_LANG**: Default language of the editor UI as a draw.io language code, e.g. `es`, `de` or `pt-br` (the codes behind the editor's *Language* menu). Used when the URL has no `lang` parameter and the user has not picked a language in the editor; both of those still win. Unset = English. draw.io only follows the browser language on its own domains (app.diagrams.net and similar), never on a self-hosted one. There is no language key in `DRAWIO_CONFIG`.
 * **DRAWIO_CSP_HEADER**: Override the default Content-Security-Policy `<meta>` injected into the page. Defaults to the policy in draw.io's [`preconfig.mjs`](https://github.com/jgraph/drawio/blob/dev/src/main/server/selfhost/preconfig.mjs) (`CSP_START` and `CSP_END`), with the origin of a configured GitLab or GitHub Enterprise — start from that policy when customising. Write the policy as the browser should get it, with plain quotes such as `default-src 'self'`. Older images needed the quotes escaped as `\'self\'`, and that form still works.
@@ -279,6 +287,8 @@ docker run -d --name draw -p 443:8443 \
   -e DRAWIO_SERVER_URL=https://drawio.example.com/ \
   jgraph/drawio
 ```
+
+Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
 
 A certificate that certbot already has stays as it is with `certonly` until it is due, without the hook. Add the hook to it (certbot 2.3 or later) and copy the files once:
 

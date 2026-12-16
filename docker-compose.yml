@@ -14,6 +14,9 @@
 # (README.md, "Secrets from files").
 services:
   drawio:
+    # Until the switch is announced, jgraph/drawio without a tag is still the
+    # Tomcat image, which ignores <NAME>_FILE and the PEM files of https: use
+    # the tag of a version after 32.8.8 here (README.md, "Which tag")
     image: jgraph/drawio
     restart: unless-stopped
     ports:
