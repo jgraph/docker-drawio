@@ -25,14 +25,19 @@ jobs:
       uses: docker/setup-buildx-action@v4
     - uses: actions/checkout@v7
     - name: Build and test the image
+      env:
+        # Only true moves latest (.github/image-tags.sh; CLAUDE.md, "Moving latest")
+        PUSH_LATEST: ${{ vars.PUSH_LATEST }}
       run: |
         # Get draw.io current latest version
         wget https://raw.githubusercontent.com/jgraph/drawio/master/VERSION
         export VERSION=`cat VERSION`
-        export GIT_BRANCH=`echo $GITHUB_REF | awk 'BEGIN { FS = "/" } ; { print $3 }'`
-        export TAG=`if [ "$GIT_BRANCH" == "v${VERSION}" ] || [ "$GIT_BRANCH" == "master" ]; then echo "latest"; else echo $GIT_BRANCH ; fi`
+        # The tags to push: the version, and latest (a release, with PUSH_LATEST true) or the
+        # name of the branch. A plain assignment, so that the script's error stops the step
+        bash test/image-tags.sh
+        TAGS="$(bash .github/image-tags.sh)"
         echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
-        echo "TAG=${TAG}" >> "$GITHUB_ENV"
+        echo "TAGS=${TAGS}" >> "$GITHUB_ENV"
         # Build one platform locally from that release of draw.io (its tag) and check it
         # before anything is pushed, and before Docker Hub's credentials are on this machine
         # (the tests run the image's scripts): the image itself (test/image.sh: the user,
@@ -52,13 +57,18 @@ jobs:
         password: ${{ secrets.DOCKERHUB_TOKEN }}
     - name: Push the image
       run: |
+        # The tags of the first step, each as -t
+        TAG_ARGS=()
+        for tag in ${TAGS}; do
+          TAG_ARGS+=(-t "${REPO}:${tag}")
+        done
         # The build args fill the image's OCI labels (version, created, revision)
         docker buildx build --platform linux/amd64,linux/arm64 -f main/Dockerfile \
           --build-arg DRAWIO_REF=v${VERSION} \
           --build-arg VERSION=${VERSION} \
           --build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
           --build-arg REVISION=${GITHUB_SHA} \
-          -t ${REPO}:${VERSION} -t ${REPO}:$TAG --push main/
+          "${TAG_ARGS[@]}" --push main/
         # The image as pushed: its amd64 platform fully, its arm64 platform (emulated here)
         # serving http and https
         bash test/image.sh ${REPO}:${VERSION}
