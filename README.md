@@ -102,7 +102,7 @@ Files that you mount (a keystore, PEM files, secrets) must be readable by the UI
 
 All container behaviour is controlled by environment variables. draw.io's [`entrypoint.sh`](https://github.com/jgraph/drawio/blob/dev/src/main/server/selfhost/entrypoint.sh) prepares them when the container starts; its header and that of [`config.capnp`](https://github.com/jgraph/drawio/blob/dev/src/main/server/selfhost/config.capnp) list them all. The server makes the editor's `PreConfig.js` and `PostConfig.js` from them on each request; it logs what it ignores and why (naming the variable, never its value) when the editor first loads them. A variable takes effect when the container starts again.
 
-**Secrets from files:** each variable can instead come from a file: `<NAME>_FILE`, such as `DRAWIO_GITLAB_SECRET_FILE=/run/secrets/gitlab_secret` for a Docker or Kubernetes secret. The file wins over the variable, and the line breaks at its end are left out. For example, with docker compose:
+**Secrets from files:** each variable can instead come from a file: `<NAME>_FILE`, such as `DRAWIO_GITLAB_SECRET_FILE=/run/secrets/gitlab_secret` for a Docker or Kubernetes secret. The file wins over the variable, and the line breaks at its end are left out. Not the variables that only the start of the container reads: the https files and the subject of the certificate of its own (`DRAWIO_TLS_CERT_FILE`, `DRAWIO_TLS_KEY_FILE`, `DRAWIO_TLS_KEYSTORE`, `PUBLIC_DNS`, `ORGANISATION`, `ORGANISATION_UNIT`, `CITY`, `STATE`, `COUNTRY_CODE`), `DRAWIO_EXTRA_CA_CERTS`, `LETS_ENCRYPT_ENABLED` and `DRAWIO_PROXY_DENIED_ADDRESSES`; a `_FILE` form of these is ignored. `KEYSTORE_PASS` and `KEY_PASS` have one. For example, with docker compose:
 
 ```yaml
 services:
@@ -126,7 +126,7 @@ The image serves https on 8443 with the first of these that it finds:
 1. **PEM files**, such as `fullchain.pem` and `privkey.pem` of Let's Encrypt, mounted into the container:
    * **DRAWIO_TLS_CERT_FILE**: the certificate, followed by its intermediate certificates (at most 10 certificates in all).
    * **DRAWIO_TLS_KEY_FILE**: its private key, without a passphrase: RSA, or EC on P-256, P-384 or P-521.
-2. **A PKCS12 keystore**, as earlier images used: mounted at `/usr/local/tomcat/.keystore`, or at the path that **DRAWIO_TLS_KEYSTORE** names. **KEYSTORE_PASS** is its password (default `V3ry1nS3cur3P4ssw0rd`, as before). Keystores of the JKS type are not read: convert one with `keytool -importkeystore -srckeystore .keystore -destkeystore keystore.p12 -deststoretype pkcs12`.
+2. **A PKCS12 keystore**, as earlier images used: mounted at `/usr/local/tomcat/.keystore`, or at the path that **DRAWIO_TLS_KEYSTORE** names. **KEYSTORE_PASS** is its password (default `V3ry1nS3cur3P4ssw0rd`, as before). Where that does not open it, the server tries **KEY_PASS** (or `KEY_PASS_FILE`), as the Tomcat image opened a keystore with `KEY_PASS` where it was set (in images of draw.io versions after 33.0.0; 33.0.0 reads `KEYSTORE_PASS` only). Keystores of the JKS type are not read: convert one with `keytool -importkeystore -srckeystore .keystore -destkeystore keystore.p12 -deststoretype pkcs12`.
 3. **A self-signed certificate of its own**, made new at each start, for these variables:
 
 | Variable            | Default                    | Description                                    |
@@ -149,14 +149,59 @@ Files that cannot be used (unreadable, a key that does not belong to the certifi
 * **DRAWIO_SERVER_URL**: Public deployment URL **with a trailing slash**, e.g. `https://drawio.example.com/`, or `https://www.example.com/drawio/` if deployed into a sub-path. With a sub-path, the server serves draw.io at its last segment (the context path). Default unset: the webapp is served at `/`, and the links draw.io builds from this URL (*Export as > URL*, edit links and the viewer script in HTML exports) use the address the browser opened the editor at. Set it when that address is not the public one, e.g. behind a reverse proxy that changes the path.
 * **DRAWIO_BASE_URL**: (Optional, backwards-compat) Same URL **without** a trailing slash, used by the viewer/lightbox/embed code paths. Only needed if `DRAWIO_SERVER_URL` is not set; the entrypoint derives whichever one is missing. If both are set, both pass through unchanged.
 * **DRAWIO_VIEWER_URL**: Optional URL of the viewer script that diagrams embedded with *File > Embed > HTML* and HTML exports load, e.g. `https://viewer.diagrams.net/js/viewer-static.min.js`. Default unset: when `DRAWIO_SERVER_URL` or `DRAWIO_BASE_URL` is an https address, `js/viewer-static.min.js#base` at that address, and the log says so. Otherwise nothing changes from earlier images: *File > Embed > HTML* uses draw.io's hosted viewer, and *Export as > HTML* the viewer script at the address the editor was opened at. The default needs an https address that you set because an http script would be blocked on https pages and could be replaced on its way to the others, and the image's own https port (`https://localhost:8443`) has a self-signed certificate, for which browsers load no script. The `#base` marker makes the viewer load everything else it needs from this deployment too (math typesetting, fonts, translations, shapes and the diagram's relative images) and open full screen and *Edit* there, instead of on viewer.diagrams.net and app.diagrams.net, so that embeds need no access to draw.io's servers. The people who open the embeds need access to this server instead: earlier images used draw.io's hosted viewer, which you get back by setting `https://viewer.diagrams.net/js/viewer-static.min.js`. The marker needs an image built from a draw.io version that supports it; older viewer scripts ignore it and load those files from viewer.diagrams.net.
-* **DRAWIO_LIGHTBOX_URL**: Optional address where lightbox links open (*Export as > URL* and *Publish > Link* with *Lightbox*, and *Embed > Image* and *Embed > SVG* with *Lightbox*), e.g. `https://drawio.example.com`. Default unset: when `DRAWIO_SERVER_URL` or `DRAWIO_BASE_URL` is an https address, that address, which serves the lightbox itself (`?lightbox=1`), and the log says so. Otherwise draw.io's hosted viewer, for the same reasons as `DRAWIO_VIEWER_URL`. Earlier images used draw.io's hosted viewer, which you get back by setting `https://viewer.diagrams.net`. Images built from a draw.io version whose *Embed > Image* and *Embed > SVG* links open this address without `lightbox=1` show those diagrams in this deployment's editor rather than in the lightbox; draw.io adds the parameter in a coming version, and embeds made before keep their link. It is also the host of `/embed2.js` in the embed code of public Google Drive and OneDrive files, which still loads the viewer from `www.draw.io`.
+* **DRAWIO_LIGHTBOX_URL**: Optional address where lightbox links open (*Export as > URL* and *Publish > Link* with *Lightbox*, and *Embed > Image* and *Embed > SVG* with *Lightbox*), e.g. `https://drawio.example.com`. Default unset: when `DRAWIO_SERVER_URL` or `DRAWIO_BASE_URL` is an https address, that address, which serves the lightbox itself (`?lightbox=1`), and the log says so. Otherwise draw.io's hosted viewer, for the same reasons as `DRAWIO_VIEWER_URL`. Earlier images used draw.io's hosted viewer, which you get back by setting `https://viewer.diagrams.net`. Images built from a draw.io version whose *Embed > Image* and *Embed > SVG* links open this address without `lightbox=1` show those diagrams in this deployment's editor rather than in the lightbox; draw.io adds the parameter in a coming version, and embeds made before keep their link. It is also the host of `/embed2.js` in the embed code of public Google Drive and OneDrive files. `/embed2.js` loads the viewer that `DRAWIO_VIEWER_URL` names, else the one of `DRAWIO_SERVER_URL`, else the one next to `/embed2.js` itself, where the page names it with an absolute `http` or `https` address (with any other `src`, it loads no viewer and says so in the page's console). The Tomcat image loaded the viewer of `www.draw.io`.
 * **DRAWIO_APP_ICON_URL**: Optional page that the app icon (the logo at the top left of the editor) opens, e.g. `https://www.example.com/` for your company's page, or `./` for this draw.io instance. It replaces the draw.io pages the icon opens when no file is open, for a new file that is not saved yet, and for files on the device or in the browser. Files in Google Drive, OneDrive, GitHub, GitLab and Trello still open their own page. Unset = the draw.io pages as before. Needs an image built from a draw.io version that supports this setting; older versions ignore it.
 * **DRAWIO_USE_HTTP**: (Optional and INSECURE) If your setup uses http only and you understand the risks (for example, sending OAuth tokens over http), set `DRAWIO_USE_HTTP=1`. **Caution: Use at your own risk**.
 
-**Sign-in under a sub-path:** register the OAuth redirect URIs under `DRAWIO_SERVER_URL`, e.g. `https://www.example.com/drawio/gitlab`. The context path is only the last segment of the sub-path (`https://www.example.com/tools/drawio/` is served at `/drawio`), and the sign-in cookies are scoped to it. If your reverse proxy maps a different public path onto it, also rewrite the cookie paths, or sign-in fails with a 401:
+**Sign-in under a sub-path:** register the OAuth redirect URIs under `DRAWIO_SERVER_URL`, e.g. `https://www.example.com/drawio/gitlab`. The context path is only the last segment of the sub-path (`https://www.example.com/tools/drawio/` is served at `/drawio`), and the sign-in cookies are scoped to it. If your reverse proxy maps a different public path onto it, also rewrite the cookie paths. Without that, the first sign-in works, but renewing it fails with a 400 ("Third-party cookies may be blocked!"), and so does signing out of GitLab and OneDrive:
 
 * nginx: `proxy_cookie_path /drawio/ /tools/drawio/;`
 * Apache (mod_headers): `Header edit Set-Cookie "(?i)(;\s*path=)/drawio/" "$1/tools/drawio/"`
+
+For example, with `DRAWIO_SERVER_URL=https://www.example.com/tools/drawio/` and the container reachable as `drawio`. Publish the container's ports to the proxy only: no `ports:` at all where the proxy runs on the same Docker network, or `127.0.0.1:8080:8080` (and no 8443) where it runs on the host, which then names `http://127.0.0.1:8080/drawio/` in place of `http://drawio:8080/drawio/` below (`proxy_pass`, `ProxyPass` and `ProxyPassReverse`). Published on every interface, 8080 and 8443 are reached past the proxy's https, and Docker opens them past the host's firewall (such as ufw). nginx:
+
+```nginx
+server {
+    listen 80;
+    server_name www.example.com;
+    return 301 https://www.example.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name www.example.com;
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location /tools/drawio/ {
+        proxy_pass http://drawio:8080/drawio/;
+        proxy_cookie_path /drawio/ /tools/drawio/;
+    }
+}
+```
+
+Apache, with `mod_ssl`, `mod_proxy`, `mod_proxy_http`, `mod_headers` and `mod_alias`. The `RedirectMatch` line sends `/tools/drawio` without its slash to the editor; without it, Apache answers 404 there, while nginx redirects by itself:
+
+```apache
+<VirtualHost *:80>
+    ServerName www.example.com
+    Redirect permanent / https://www.example.com/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName www.example.com
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/drawio/fullchain.pem
+    SSLCertificateKeyFile /etc/ssl/drawio/privkey.pem
+    Header always set Strict-Transport-Security "max-age=31536000"
+
+    RedirectMatch 301 ^/tools/drawio$ /tools/drawio/
+    ProxyPass /tools/drawio/ http://drawio:8080/drawio/
+    ProxyPassReverse /tools/drawio/ http://drawio:8080/drawio/
+    Header edit Set-Cookie "(?i)(;\s*path=)/drawio/" "$1/tools/drawio/"
+</VirtualHost>
+```
 
 **Embeds on other sites:** a diagram embedded on another site reads the translations, fonts, themes and shapes of this deployment with CORS, so the folders `resources/`, `styles/`, `shapes/` and `stencils/` of the webapp send `Access-Control-Allow-Origin: *` with every response, as draw.io's own servers do. They hold only the public files of draw.io. Nothing else sends the header: not the editor, its configuration or `/proxy`, and no site can read anything with this server's cookies. Files that you mount into those folders can be read by any site. A reverse proxy or CDN in front of the image must pass the header through. If it adds `Access-Control-Allow-Origin` to these folders itself (nginx `add_header`, Apache `Header add`), remove that, or hide the image's header (nginx `proxy_hide_header`): browsers reject a response with the header twice. Without it, embeds on other sites show their menus in English and labels in the stylesheet's handwritten font in a default font.
 
@@ -176,10 +221,11 @@ Files that cannot be used (unreadable, a key that does not belong to the certifi
 * **DRAWIO_LANG**: Default language of the editor UI as a draw.io language code, e.g. `es`, `de` or `pt-br` (the codes behind the editor's *Language* menu). Used when the URL has no `lang` parameter and the user has not picked a language in the editor; both of those still win. Unset = English. draw.io only follows the browser language on its own domains (app.diagrams.net and similar), never on a self-hosted one. There is no language key in `DRAWIO_CONFIG`.
 * **DRAWIO_CSP_HEADER**: Override the default Content-Security-Policy `<meta>` injected into the page. Defaults to the policy in draw.io's [`preconfig.mjs`](https://github.com/jgraph/drawio/blob/dev/src/main/server/selfhost/preconfig.mjs) (`CSP_START` and `CSP_END`), with the origin of a configured GitLab or GitHub Enterprise — start from that policy when customising. Write the policy as the browser should get it, with plain quotes such as `default-src 'self'`. Older images needed the quotes escaped as `\'self\'`, and that form still works.
 * **ENABLE_DRAWIO_PROXY**: Set to `1` to enable the `/proxy` endpoint, which allows embedding images from external URLs; default disabled.
-* **DRAWIO_PROXY_ALLOWED_PORTS**: Other ports that `/proxy` and the `fetch=` files of `/embed2.js` may reach, comma-separated.
-* **ALLOW_INTERNAL_10_NET**: Set to `1` to let `/proxy` and the `fetch=` files of `/embed2.js` reach addresses in `10.0.0.0/8` too. A server that itself has such an address (Kubernetes, a cloud network) can then reach itself and its neighbours.
+* **DRAWIO_PROXY_ALLOWED_PORTS**: Other ports that `/proxy` and the `fetch=` files of `/embed2.js` may reach, comma-separated. `fetch=` follows it in images of draw.io versions after 33.0.0; 33.0.0 refuses any port of a `fetch=` URL other than its scheme's default.
+* **DRAWIO_PROXY_DENIED_ADDRESSES**: Addresses and networks (CIDR, such as `203.0.113.7` or `2001:db8::/48`), comma-separated, that `/proxy` and the `fetch=` files of `/embed2.js` refuse besides the server's own (see below). Set it to the public addresses of the machine where the container cannot see them. An entry that is no address or network makes them reach nothing until it is fixed, and the log says so. It has no `_FILE` form.
+* **ALLOW_INTERNAL_10_NET**: Set to `1` to let `/proxy` and the `fetch=` files of `/embed2.js` reach addresses in `10.0.0.0/8` too. A server that itself has such an address (Kubernetes, a cloud network) can then reach its neighbours, though not its own addresses (see below).
 
-**What `/proxy` and `/embed2.js` can reach:** `/proxy` (when `ENABLE_DRAWIO_PROXY=1`) and the `fetch=` files of `/embed2.js` (whenever `DRAWIO_SERVER_URL` or `DRAWIO_BASE_URL` is set) fetch URLs that anyone can give them, as in the Tomcat image. They refuse private, loopback and link-local addresses, the metadata services of the clouds, and ports other than the default ones. They cannot tell the public addresses of the machine that runs the container from others: a service on such an address that only a firewall outside the machine hides (a cloud security group) is reachable through them. Block the container's own public addresses, or everything it does not need, with an egress firewall (an egress `NetworkPolicy` in Kubernetes, the firewall of the host or the cloud).
+**What `/proxy` and `/embed2.js` can reach:** `/proxy` (when `ENABLE_DRAWIO_PROXY=1`) and the `fetch=` files of `/embed2.js` (whenever `DRAWIO_SERVER_URL` or `DRAWIO_BASE_URL` is set) fetch URLs that anyone can give them, as in the Tomcat image. They refuse private, loopback and link-local addresses, the metadata services of the clouds, and ports other than the default ones and those of `DRAWIO_PROXY_ALLOWED_PORTS`. They also refuse the server's own addresses: those of the container's network interfaces (an IPv6 one with its whole /64), and those of `DRAWIO_PROXY_DENIED_ADDRESSES`. On Docker's bridge network or behind NAT, the container does not see the machine's public addresses, so a service on such an address that only a firewall outside the machine hides (a cloud security group) is reachable through them. The log then has a NOTICE: set `DRAWIO_PROXY_DENIED_ADDRESSES` to those addresses, or block them, or everything the container does not need, with an egress firewall (an egress `NetworkPolicy` in Kubernetes, the firewall of the host or the cloud). A `fetch=` file at a refused address, or whose connection fails or whose certificate the server does not trust, is left out, and the page shows the other diagrams. A file that takes too long or is too large ends the reading, so the files after it are left out too. In images of draw.io 33.0.0, a refused address, a failed connection or an untrusted certificate fails all of `/embed2.js`.
 
 **Enabling AI diagram generation:** the AI options (`enableAi`, `gptApiKey`, `geminiApiKey`, `claudeApiKey`, `aiModels`, `aiConfigs`, ...) are editor configuration settings, not standalone environment variables — there is no `DRAWIO_ENABLE_AI`. Set them inside `DRAWIO_CONFIG`, for example:
 
@@ -251,7 +297,6 @@ The server keeps the state of each sign-in in its memory for 5 minutes, as the T
 ### Removed variables
 
 * **LETS_ENCRYPT_ENABLED** asks Let's Encrypt for nothing: the Tomcat image ran certbot once at the first start and never renewed the certificate. With `true`, the log says to mount the files with `DRAWIO_TLS_CERT_FILE` and `DRAWIO_TLS_KEY_FILE` instead (see [HTTPS with a certificate of Let's Encrypt](#https-with-a-certificate-of-lets-encrypt)), and the certificate of its own runs meanwhile.
-* **KEY_PASS** is not used: the key of a PKCS12 keystore has the password of the keystore. The Tomcat image opened a mounted keystore with `KEY_PASS` where it was set: set that value as `KEYSTORE_PASS` (or `KEYSTORE_PASS_FILE`).
 * **EXPORT_URL** and **DRAWIO_SELF_CONTAINED** no longer have any effect. They pointed the editor at the separate `jgraph/export-server` image, which has reached end of life and is no longer built from this repository. The server writes `window.EXPORT_URL = null` into `PreConfig.js` instead, which tells the editor that no export service exists: *Export as > PDF* uses the browser's print dialog (so the *Include a copy of my diagram* option is not offered for PDF) and the server-rendered PNG/JPEG export is hidden. PNG, JPEG and SVG export rendered in the browser are unaffected.
 
 ## HTTPS with a certificate of Let's Encrypt
@@ -304,9 +349,11 @@ RENEWED_LINEAGE=/etc/letsencrypt/live/drawio.example.com /usr/local/sbin/drawio-
 Earlier images ran draw.io's Java servlets on Tomcat; this image runs the same endpoints on workerd. The variables are the same, with these differences:
 
 * **No Java and no Tomcat:** changes to Tomcat's configuration (`server.xml`, connectors, `CATALINA_OPTS`) or a command such as `catalina.sh run` no longer apply. Without a command the image starts the server, which listens on 8080 and 8443 as before.
-* **https:** PEM files are new (`DRAWIO_TLS_CERT_FILE`, `DRAWIO_TLS_KEY_FILE`). A PKCS12 keystore at `/usr/local/tomcat/.keystore` is still used, a JKS keystore is not. The self-signed certificate is made new at each start. TLS 1.3 is allowed besides TLS 1.2. `LETS_ENCRYPT_ENABLED` no longer runs certbot (see [Removed variables](#removed-variables)).
+* **https:** PEM files are new (`DRAWIO_TLS_CERT_FILE`, `DRAWIO_TLS_KEY_FILE`). A PKCS12 keystore at `/usr/local/tomcat/.keystore` is still used, with `KEYSTORE_PASS`, else `KEY_PASS` as Tomcat used it (after 33.0.0); a JKS keystore is not. The self-signed certificate is made new at each start. TLS 1.3 is allowed besides TLS 1.2. `LETS_ENCRYPT_ENABLED` no longer runs certbot (see [Removed variables](#removed-variables)).
 * **The webapp is read-only:** the editor's configuration is made for each request, so the container runs under any UID and with a read-only root filesystem, and no file of the webapp changes at start.
-* **New:** the GitHub sign-in, `<NAME>_FILE` for every variable, `DRAWIO_EXTRA_CA_CERTS`, `DRAWIO_AUTH_STATE_STORE`, and Ctrl-C stops the container.
+* **New:** the GitHub sign-in, `<NAME>_FILE` (see *Secrets from files*), `DRAWIO_EXTRA_CA_CERTS`, `DRAWIO_AUTH_STATE_STORE`, `DRAWIO_PROXY_DENIED_ADDRESSES`, and Ctrl-C stops the container.
+* **`/embed2.js`** also answers without `DRAWIO_SERVER_URL`: it takes the stencils from this server and loads the viewer next to itself (see `DRAWIO_LIGHTBOX_URL` under [Deployment URL](#deployment-url)). Its `fetch=` files then stay off, so that nobody can use the server to fetch other sites' files. The Tomcat image read them and loaded the viewer of `www.draw.io`. With `DRAWIO_SERVER_URL` (and no `DRAWIO_VIEWER_URL`), `/embed2.js` loads that address's viewer. A `fetch=` file that cannot be read is left out (see *What `/proxy` and `/embed2.js` can reach* under [Editor configuration](#editor-configuration)).
+* **Sign-in from an iframe on another site:** draw.io of this server, embedded in a page of another site, cannot sign in to Google, OneDrive, GitLab or GitHub where the browser partitions or blocks that iframe's cookies, and never with `DRAWIO_USE_HTTP=1`. The Tomcat image handed the sign-in's code from its popup to the app. draw.io in a tab of its own is not affected.
 * **The editor's configuration:** a `DRAWIO_CONFIG` that is not an object at all is ignored. The default Content-Security-Policy no longer allows scripts from `https://storage.googleapis.com`, which nothing in draw.io loads, and allows the origin of a configured GitLab or GitHub Enterprise. The log lines about the configuration come when the editor first loads it, not at the start.
 * **The editor's files** are those of the draw.io release, as draw.io's own servers serve them. The viewer scripts load the stencils from this server when a diagram needs them, rather than containing them.
 
