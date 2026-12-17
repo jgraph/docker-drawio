@@ -19,6 +19,8 @@ services:
     # the tag of a version after 32.8.8 here (README.md, "Which tag")
     image: jgraph/drawio
     restart: unless-stopped
+    # On every interface. Behind a reverse proxy, publish them to the proxy
+    # only (README, "Sign-in under a sub-path")
     ports:
       - "8080:8080"
       - "8443:8443"
@@ -61,12 +63,17 @@ services:
       ENABLE_DRAWIO_PROXY: ${ENABLE_DRAWIO_PROXY:-}
       DRAWIO_PROXY_ALLOWED_PORTS: ${DRAWIO_PROXY_ALLOWED_PORTS:-}
       ALLOW_INTERNAL_10_NET: ${ALLOW_INTERNAL_10_NET:-}
+      # Public addresses of the machine that /proxy and fetch= must refuse,
+      # where the container cannot see them (Docker's bridge network, NAT)
+      DRAWIO_PROXY_DENIED_ADDRESSES: ${DRAWIO_PROXY_DENIED_ADDRESSES:-}
       # https on 8443: PEM files mounted into the container, else a PKCS12
       # keystore, else a certificate of its own
       DRAWIO_TLS_CERT_FILE: ${DRAWIO_TLS_CERT_FILE:-}
       DRAWIO_TLS_KEY_FILE: ${DRAWIO_TLS_KEY_FILE:-}
       DRAWIO_TLS_KEYSTORE: ${DRAWIO_TLS_KEYSTORE:-}
       KEYSTORE_PASS: ${KEYSTORE_PASS:-}
+      # Tried where KEYSTORE_PASS does not open the keystore, as Tomcat did
+      KEY_PASS: ${KEY_PASS:-}
       # Authorities that the server's https requests trust besides the
       # system's (a PEM file mounted into the container)
       DRAWIO_EXTRA_CA_CERTS: ${DRAWIO_EXTRA_CA_CERTS:-}
