@@ -4,8 +4,8 @@
 # separated by spaces: the version of the draw.io release that it builds, and
 # - for the tag of that release (v<VERSION>) or the branch master: latest, but only where the
 #   variable PUSH_LATEST is true. Otherwise latest stays where it is, and a notice on stderr says
-#   so. This holds latest on the last Tomcat image, 32.8.8, until the switch to workerd is
-#   announced; set PUSH_LATEST to true then (CLAUDE.md, "Moving latest");
+#   so. PUSH_LATEST was set to true on 18 December 2026, when latest moved to workerd
+#   (CLAUDE.md, "Moving latest");
 # - for another ref: its name (the weekly run on dev pushes dev). A ref named latest, or one that
 #   looks like a version (an older release's tag, a branch 32.8.8), stops the run instead, so that
 #   it can neither move latest nor overwrite the tag of a version.
