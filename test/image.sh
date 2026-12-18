@@ -57,7 +57,9 @@ subject() {
 start default "$IMAGE"
 check "the editor on 8080" "$(status default http://localhost:8080/)" 200
 check "https on 8443" "$(status default https://localhost:8443/)" 200
-check "the certificate of its own" "$(subject default)" "subject=C=FR,ST=Paris,L=Paris,O=example inc,OU=Cloud Native Application,CN=draw.example.com"
+#The Java image's subject, in its keytool's order from the country to the name (C, ST, L, O, OU,
+#CN), which RFC 2253 prints the other way round, from the name to the country
+check "the certificate of its own" "$(subject default)" "subject=CN=draw.example.com,OU=Cloud Native Application,O=example inc,L=Paris,ST=Paris,C=FR"
 check "the user" "$(docker exec "$PREFIX-default" id -u):$(docker exec "$PREFIX-default" id -g)" "1001:999"
 check "no editor at /draw/" "$(status default http://localhost:8080/draw/)" 404
 if docker exec "$PREFIX-default" curl --noproxy '*' -fsS http://localhost:8080/js/PreConfig.js | grep -qF 'window.EXPORT_URL = null;'; then
