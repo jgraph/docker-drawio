@@ -15,7 +15,7 @@ The separate export server image (`jgraph/export-server`) has reached end of lif
 
 ## Description
 
-The image runs draw.io's own server, [`src/main/server/selfhost`](https://github.com/jgraph/drawio/tree/dev/src/main/server/selfhost) of draw.io, on [workerd](https://github.com/cloudflare/workerd), the open-source runtime of Cloudflare Workers. It serves the webapp and the endpoints that a self-hosted draw.io uses (the sign-ins, `/proxy`, `/embed2.js` and the editor's configuration) from the same sources as draw.io's own servers. It is built from `debian:trixie-slim` and has no Java and no Tomcat: earlier images ran draw.io's Java servlets on Tomcat, which are no longer maintained. See [Upgrading from the Tomcat image](#upgrading-from-the-tomcat-image). Until the switch is announced, `latest` is still the Tomcat image: see *Which tag* there.
+The image runs draw.io's own server, [`src/main/server/selfhost`](https://github.com/jgraph/drawio/tree/dev/src/main/server/selfhost) of draw.io, on [workerd](https://github.com/cloudflare/workerd), the open-source runtime of Cloudflare Workers. It serves the webapp and the endpoints that a self-hosted draw.io uses (the sign-ins, `/proxy`, `/embed2.js` and the editor's configuration) from the same sources as draw.io's own servers. It is built from `debian:trixie-slim` and has no Java and no Tomcat: earlier images ran draw.io's Java servlets on Tomcat, which are no longer maintained. See [Upgrading from the Tomcat image](#upgrading-from-the-tomcat-image).
 
 Forked from [fjudith/draw.io](https://github.com/fjudith/docker-draw.io)
 
@@ -30,8 +30,6 @@ Forked from [fjudith/draw.io](https://github.com/fjudith/docker-draw.io)
 * Diagrams embedded on other sites (*File > Embed > HTML*) and lightbox links load the viewer and its files from this server when `DRAWIO_SERVER_URL` is an https address, with CORS headers on the static folders the viewer reads (see *Embeds on other sites* below)
 
 ## Quick Start
-
-> **Until the switch is announced,** `jgraph/drawio` without a tag is still the Tomcat image (`latest`, see [Which tag](#upgrading-from-the-tomcat-image)). That image ignores the settings that are new in this one, such as the PEM files of https, `DRAWIO_CONFIG_FILE` and `<NAME>_FILE`, and may not start with a read-only root filesystem. To run this image, write the tag of a version after 32.8.8 in the examples of this README: `jgraph/drawio:<version>`.
 
 Run the container.
 
@@ -78,8 +76,6 @@ The server writes nothing into the webapp: the editor's configuration is made fo
 docker run -it --rm -p 8080:8080 --user 1234:1234 --read-only --tmpfs /tmp jgraph/drawio
 ```
 
-Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
-
 Kubernetes:
 
 ```yaml
@@ -116,8 +112,6 @@ secrets:
   gitlab_secret:
     file: ./gitlab_secret.txt
 ```
-
-Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
 
 ### Certificate and https
 
@@ -215,8 +209,6 @@ Apache, with `mod_ssl`, `mod_proxy`, `mod_proxy_http`, `mod_headers` and `mod_al
   ```bash
   docker run -p 8080:8080 -v ./drawio-config.json:/config/drawio-config.json:ro -e DRAWIO_CONFIG_FILE=/config/drawio-config.json jgraph/drawio
   ```
-
-  Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
 
 * **DRAWIO_LANG**: Default language of the editor UI as a draw.io language code, e.g. `es`, `de` or `pt-br` (the codes behind the editor's *Language* menu). Used when the URL has no `lang` parameter and the user has not picked a language in the editor; both of those still win. Unset = English. draw.io only follows the browser language on its own domains (app.diagrams.net and similar), never on a self-hosted one. There is no language key in `DRAWIO_CONFIG`.
 * **DRAWIO_CSP_HEADER**: Override the default Content-Security-Policy `<meta>` injected into the page. Defaults to the policy in draw.io's [`preconfig.mjs`](https://github.com/jgraph/drawio/blob/dev/src/main/server/selfhost/preconfig.mjs) (`CSP_START` and `CSP_END`), with the origin of a configured GitLab or GitHub Enterprise — start from that policy when customising. Write the policy as the browser should get it, with plain quotes such as `default-src 'self'`. Older images needed the quotes escaped as `\'self\'`, and that form still works.
@@ -333,8 +325,6 @@ docker run -d --name draw -p 443:8443 \
   jgraph/drawio
 ```
 
-Until the switch is announced, this needs the tag of a version after 32.8.8 in place of `jgraph/drawio` ([Which tag](#upgrading-from-the-tomcat-image)).
-
 A certificate that certbot already has stays as it is with `certonly` until it is due, without the hook. Add the hook to it (certbot 2.3 or later) and copy the files once:
 
 ```bash
@@ -344,7 +334,7 @@ RENEWED_LINEAGE=/etc/letsencrypt/live/drawio.example.com /usr/local/sbin/drawio-
 
 ## Upgrading from the Tomcat image
 
-**Which tag:** the version tags after 32.8.8 (`jgraph/drawio:<version>`) are this image. `latest` stays on the last Tomcat image, `jgraph/drawio:32.8.8`, until the switch is announced here, and then follows each release again. To try this image now, use the tag of a version. To stay on Tomcat after the switch, use `jgraph/drawio:32.8.8`, which gets no more updates, security fixes included.
+**Which tag:** `latest` and the version tags after 32.8.8 (`jgraph/drawio:<version>`) are this image, since 18 December 2026 for `latest`. To stay on Tomcat, pin `jgraph/drawio:32.8.8`, the last Tomcat image, which gets no more updates, security fixes included. It ignores the settings that are new in this image (below), such as the PEM files of https, `DRAWIO_CONFIG_FILE` and `<NAME>_FILE`, and may not start with a read-only root filesystem.
 
 Earlier images ran draw.io's Java servlets on Tomcat; this image runs the same endpoints on workerd. The variables are the same, with these differences:
 

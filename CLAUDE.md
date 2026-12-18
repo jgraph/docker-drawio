@@ -63,11 +63,7 @@ docker compose up
 
 ## Moving latest
 
-`latest` stays on the last Tomcat image, draw.io 32.8.8 (`sha256:2501a8a47aa0e4900dffb47803baccc2695d10d62d6ebc1180a6f8c18c0d3eb8`), until the switch to workerd is announced: until then a release's build pushes only its version tag, and its log has a notice that `latest` was not moved. No build pushes 32.8.8 or an older version (the README tells users to pin 32.8.8), and a ref named `latest` or like a version, other than the release's own tag, stops the run. `vars.PUSH_LATEST` would also read an organization variable of that name where the repository has none: jgraph has none, keep it so. The switch, in one go:
-
-1. Set the repository variable `PUSH_LATEST` to `true` (Settings > Secrets and variables > Actions > Variables, or `gh variable set PUSH_LATEST --body true --repo jgraph/docker-drawio`). Any other value holds `latest`.
-2. Move `latest` at once: run the workflow by hand on the tag of the newest release (`gh workflow run docker-image-main.yml --ref v<VERSION> --repo jgraph/docker-drawio`), or let the next release's build move it.
-3. Remove the notes on the hold: each says "until the switch is announced" (`grep -n -i 'until the switch is announced' README.md docker-compose.yml`). The "Which tag" note under "Upgrading from the Tomcat image" then says that `latest` is this image, and that 32.8.8 is the tag to pin to stay on Tomcat.
+`latest` is this image since 18 December 2026: the repository variable `PUSH_LATEST` is `true`, so each release's build, or a run by hand on the tag of the newest release (`gh workflow run docker-image-main.yml --ref v<VERSION> --repo jgraph/docker-drawio`; an older release's tag stops the run), moves `latest` to that version. A run on the branch `master` would move it too, but master's old workflow has no manual run and its secrets are gone. With any other value a release's build pushes only its version tag, and its log has a notice that `latest` was not moved: set it so before a release's tag is pushed to hold `latest` back. No build pushes 32.8.8 or an older version: 32.8.8 is the last Tomcat image (`sha256:2501a8a47aa0e4900dffb47803baccc2695d10d62d6ebc1180a6f8c18c0d3eb8`), which the README tells users to pin to stay on Tomcat. A ref named `latest` or like a version, other than the release's own tag, stops the run. `vars.PUSH_LATEST` would also read an organization variable of that name where the repository has none: jgraph has none, keep it so.
 
 ## Environment variable patterns
 
